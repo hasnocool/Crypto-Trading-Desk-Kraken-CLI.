@@ -1,6 +1,6 @@
 [workspace]
-members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy", "crates/trading-backtest"]
-default-members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy", "crates/trading-backtest"]
+members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy", "crates/trading-backtest", "crates/trading-agents"]
+default-members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy", "crates/trading-backtest", "crates/trading-agents"]
 resolver = "3"
 
 [workspace.package]

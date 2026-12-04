@@ -31,7 +31,7 @@ These are simple research baselines, not optimized parameters or personalized tr
 - EMA is seeded by the first-period SMA, then updated using alpha = 2 / (period + 1).
 - RSI and ATR use Wilder smoothing.
 - MACD is the difference between fast and slow EMA plus a signal EMA and histogram.
-- VWAP uses typical price (high + low + close) / 3 multiplied by volume over a rolling window.
+- VWAP uses typical price (high + low + close) / 3 multiplied by volume over a rolling window. A window with zero total volume yields no VWAP point instead of an error; zero-volume bars are valid input.
 - Rolling volatility is population standard deviation of simple close-to-close returns; it is not annualized.
 - Bollinger bands use the population standard deviation of closing prices.
 
