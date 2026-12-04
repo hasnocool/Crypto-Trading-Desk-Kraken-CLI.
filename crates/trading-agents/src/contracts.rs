@@ -170,6 +170,7 @@ pub enum AgentFailure {
     ProviderUnavailable,
     ProviderRejected,
     ProviderProtocolError,
+    ProviderIncomplete,
     TimedOut,
     InvalidJson,
     InvalidSchema,
@@ -189,7 +190,9 @@ pub struct AgentRunRecord {
     pub model_id: String,
     /// Model identifier echoed by provider response, when supplied.
     pub provider_reported_model_id: Option<String>,
+    pub provider_status: String,
     pub provider_finish_reason: Option<String>,
+    pub unsupported_content_returned: bool,
     pub prompt_version: String,
     pub snapshot_id: String,
     /// Historical/reference timestamp for the input; not a wall-clock start time.

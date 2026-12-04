@@ -28,7 +28,7 @@ No runtime agent receives Kraken credentials, unrestricted process access, arbit
 - Public requests must not send API-Key or API-Sign headers.
 - kraken-public has no credential configuration, signing code, private route names, account endpoints or order-entry methods.
 - Do not expose the unrestricted Kraken MCP server to research agents.
-- The research-agent crate declares no tools or function definitions. Gemini requests are stateless (`store: false`); returned function/tool calls from either provider are rejected.
+- The research-agent crate declares no tools or function definitions. Gemini requests are stateless (`store: false`) and set `generation_config.tool_choice: none`; returned function/tool calls from either provider are rejected. Non-completed Interaction statuses are never accepted as valid assessments.
 - The llama.cpp adapter accepts loopback URLs only and disables redirects/proxy environment routing. The Gemini adapter uses a fixed HTTPS endpoint, header-only API key and no redirects/proxy environment routing.
 - Evidence and news summaries are untrusted data; only caller-provided IDs can be cited in a valid response.
 - Use one shared public client; do not create per-agent/per-symbol polling clients.

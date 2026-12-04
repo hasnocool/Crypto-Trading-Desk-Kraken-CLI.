@@ -67,6 +67,8 @@ pub(crate) fn user_prompt(input: &ResearchInput, role: SpecialistRole) -> String
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use super::{system_prompt, user_prompt};
     use crate::contracts::{EvidenceItem, ResearchInput, SpecialistRole};
     use trading_domain::{InstrumentId, Venue};

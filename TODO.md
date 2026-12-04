@@ -123,6 +123,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Add strict typed JSON output contract; reject extra fields, invalid confidence/horizon, wrong role/snapshot and unknown evidence IDs.
 - [x] Treat every evidence summary as untrusted quoted data and limit agent inputs to caller-supplied evidence.
 - [x] Add bounded asynchronous parallel orchestration, per-call/session timeouts and cancellation by dropping unfinished futures.
+- [x] Require the coordinator as-of timestamp to equal the exact input snapshot timestamp.
 - [x] Preflight request count, estimated input bytes/tokens, output reservations and worst-case cost.
 - [x] Record provider, requested/reported model, prompt version, snapshot, reference time, latency, usage, estimated cost and tool-use status.
 - [x] Record failed attempts with unknown provider billing separately; incomplete/over-budget runs have insufficient-evidence stance.
@@ -134,8 +135,9 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 - [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
 - [ ] Refresh and commit Cargo.lock after dependency resolution.
-- [ ] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits, redirects and no-proxy policy.
-- [ ] Add timeout/cancellation, tool-call, over-token-limit, unknown-cost and budget-boundary tests.
+- [x] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits and redirect rejection (execution still pending).
+- [ ] Run the fake HTTP contract tests on a Rust-enabled host and verify no-proxy/loopback isolation.
+- [ ] Add/execute complete timeout/cancellation, tool-call, over-token-limit, unknown-cost and budget-boundary tests; several baseline cases are present, but the full suite remains unexecuted.
 - [ ] Verify selected provider account pricing, model support, retention/zero-data-retention settings and structured-output behavior.
 - [ ] Add adversarial prompt-injection fixtures and validate all roles against untrusted evidence.
 - [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.

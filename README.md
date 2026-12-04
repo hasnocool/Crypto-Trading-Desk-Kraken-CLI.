@@ -2,7 +2,7 @@
 
 A local-first, Rust-based cryptocurrency research and paper-trading workstation built around Kraken's public market-data API and a coordinated team of specialist AI research agents.
 
-**Project status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds are on stacked feature branches. Rust compilation, tests, lockfile generation, live Kraken verification and provider contract tests remain pending.
+**Project status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds are on stacked feature branches. Rust compilation, test execution, lockfile generation, live Kraken verification and provider contract test execution remain pending.
 
 ## Start here
 
@@ -80,9 +80,9 @@ M1, M2, M3 and M4 remain unverified until Rust checks and evidence gates are run
 
 Implementation branch: `feat/milestone-4-specialist-research-agents` · [Draft PR #5](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/5).
 
-The new `trading-agents` crate adds typed snapshot-scoped specialist roles, strict JSON output validation, allow-listed evidence references, bounded async orchestration, per-call/session timeouts, token/cost preflight, provider/model/prompt provenance and frozen research-set evaluation.
+The new `trading-agents` crate adds typed snapshot-scoped specialist roles, strict JSON output validation, allow-listed evidence references, bounded async orchestration, per-call/session timeouts, token/cost preflight, provider/model/prompt provenance and frozen research-set evaluation. Fake HTTP tests now cover Gemini and local llama.cpp request/response contracts, status errors, response limits and redirects; they still need to be run with Cargo.
 
-Providers currently include Gemini's Interactions API (`store: false`) and a loopback-only llama.cpp OpenAI-compatible endpoint. No model tools are supplied or executed. A returned function/tool call is rejected. A specialist cannot create a trade candidate, modify strategy/risk settings, approve an order, or access Kraken account routes. Failed requests with unknown provider billing are counted separately rather than silently reported as zero cost.
+Providers currently include Gemini's Interactions API (`store: false`) and a loopback-only llama.cpp OpenAI-compatible endpoint. No model tools are supplied or executed; Gemini explicitly selects `tool_choice: none`. A returned function/tool call is rejected. A specialist cannot create a trade candidate, modify strategy/risk settings, approve an order, or access Kraken account routes. Failed requests with unknown provider billing are counted separately rather than silently reported as zero cost. Gemini responses must have `status=completed`; incomplete, failed, cancelled or continuing interactions never become valid research output. Known usage is retained even when the provider reports an incomplete result.
 
 Frozen evaluation keeps future-return labels out of model prompts and reports directional accuracy, coverage, confidence gap and confusion matrices. It is a research tool, not a strategy-promotion or profitability guarantee. See docs/AGENT_RUNTIME.md and ADR-0005.
 

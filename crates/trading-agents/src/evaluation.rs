@@ -513,8 +513,10 @@ mod tests {
                 Ok(ProviderResponse {
                     content: output,
                     usage: ProviderUsage { input_tokens: 100, output_tokens: 40 },
+                    provider_status: "completed".to_owned(),
                     finish_reason: Some("stop".to_owned()),
                     tool_calls_returned: false,
+                    unsupported_content_returned: false,
                     provider_reported_model_id: Some("fixture".to_owned()),
                 })
             })

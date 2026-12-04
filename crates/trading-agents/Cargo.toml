@@ -16,5 +16,8 @@ tokio.workspace = true
 trading-domain = { path = "../trading-domain" }
 url.workspace = true
 
+[dev-dependencies]
+wiremock.workspace = true
+
 [lints]
 workspace = true

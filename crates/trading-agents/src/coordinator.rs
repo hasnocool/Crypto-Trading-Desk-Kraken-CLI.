@@ -58,7 +58,9 @@ impl ResearchCoordinator {
     ) -> Result<ResearchSession, CoordinatorError> {
         let run_id = run_id.into();
         if !valid_identifier(&run_id, 128) { return Err(CoordinatorError::InvalidRunId); }
-        if as_of_ms < 0 { return Err(CoordinatorError::InvalidTimestamp); }
+        if as_of_ms < 0 || as_of_ms != input.observed_at_ms {
+            return Err(CoordinatorError::InvalidTimestamp);
+        }
         input.validate().map_err(|_| CoordinatorError::InvalidInput)?;
         self.validate_plan(&input, &specs)?;
 
@@ -241,7 +243,9 @@ async fn execute_agent(
         provider_id,
         model_id,
         provider_reported_model_id: response.provider_reported_model_id.clone(),
+        provider_status: response.provider_status.clone(),
         provider_finish_reason: response.finish_reason.clone(),
+        unsupported_content_returned: response.unsupported_content_returned,
         prompt_version,
         snapshot_id: input.snapshot_id.clone(),
         as_of_ms,
@@ -255,8 +259,16 @@ async fn execute_agent(
     if response.tool_calls_returned {
         return failed_with_run(role, AgentFailure::ToolUseBlocked, run);
     }
-    if matches!(response.finish_reason.as_deref(), Some("length" | "max_tokens")) {
+    if response.unsupported_content_returned {
+        return failed_with_run(role, AgentFailure::ProviderProtocolError, run);
+    }
+    if response.provider_status == "incomplete"
+        || matches!(response.finish_reason.as_deref(), Some("length" | "max_tokens"))
+    {
         return failed_with_run(role, AgentFailure::OutputTokenLimitExceeded, run);
+    }
+    if response.provider_status != "completed" {
+        return failed_with_run(role, AgentFailure::ProviderIncomplete, run);
     }
     if response.usage.input_tokens > u64::from(spec.max_input_tokens) {
         return failed_with_run(role, AgentFailure::InputTokenLimitExceeded, run);
@@ -427,8 +439,10 @@ mod tests {
                 Ok(ProviderResponse {
                     content,
                     usage: ProviderUsage { input_tokens: 100, output_tokens: 50 },
+                    provider_status: "completed".to_owned(),
                     finish_reason: Some("stop".to_owned()),
                     tool_calls_returned: false,
+                    unsupported_content_returned: false,
                     provider_reported_model_id: Some("fixture-model".to_owned()),
                 })
             })
@@ -463,6 +477,26 @@ mod tests {
                 output_micro_usd_per_million: 200_000,
             },
         }
+    }
+
+
+    #[tokio::test]
+    async fn coordinator_rejects_a_reference_time_that_differs_from_snapshot_time() {
+        let agents = vec![(
+            spec(SpecialistRole::Technical),
+            Arc::new(FakeProvider {
+                active: Arc::new(AtomicUsize::new(0)),
+                peak: Arc::new(AtomicUsize::new(0)),
+                delay: Duration::from_millis(1),
+                invalid_output: false,
+            }) as Arc<dyn ModelProvider>,
+        )];
+        let coordinator = ResearchCoordinator::new(ResearchBudget::default())
+            .expect("coordinator");
+        assert_eq!(
+            coordinator.run("wrong-as-of", 1_001, input(), agents).await.err(),
+            Some(super::CoordinatorError::InvalidTimestamp),
+        );
     }
 
     #[tokio::test]
@@ -553,6 +587,47 @@ mod tests {
     }
 
 
+
+    #[tokio::test]
+    async fn gemini_incomplete_status_is_rejected_but_reported_usage_is_retained() {
+        struct IncompleteProvider;
+        impl ModelProvider for IncompleteProvider {
+            fn provider_id(&self) -> &'static str { "gemini-incomplete" }
+            fn complete<'a>(
+                &'a self,
+                _request: ProviderRequest,
+            ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+                Box::pin(async {
+                    Ok(ProviderResponse {
+                        content: "{\"partial\":true}".to_owned(),
+                        usage: ProviderUsage { input_tokens: 120, output_tokens: 256 },
+                        provider_status: "incomplete".to_owned(),
+                        finish_reason: None,
+                        tool_calls_returned: false,
+                        unsupported_content_returned: false,
+                        provider_reported_model_id: Some("gemini-flash-latest".to_owned()),
+                    })
+                })
+            }
+        }
+        let agents = vec![(
+            spec(SpecialistRole::Technical),
+            Arc::new(IncompleteProvider) as Arc<dyn ModelProvider>,
+        )];
+        let coordinator = ResearchCoordinator::new(ResearchBudget::default())
+            .expect("coordinator");
+        let session = coordinator.run("run-incomplete", 1_000, input(), agents)
+            .await.expect("session");
+        let outcome = &session.outcomes[0];
+        assert!(!session.complete);
+        assert_eq!(outcome.failure, Some(AgentFailure::OutputTokenLimitExceeded));
+        assert!(!outcome.cost_unknown);
+        let record = outcome.run.as_ref().expect("usage record");
+        assert_eq!(record.provider_status, "incomplete");
+        assert_eq!(record.usage.output_tokens, 256);
+        assert!(record.estimated_cost_micro_usd > 0);
+    }
+
     #[tokio::test]
     async fn token_truncated_response_is_incomplete_and_keeps_finish_provenance() {
         struct TruncatedProvider;
@@ -566,8 +641,10 @@ mod tests {
                     Ok(ProviderResponse {
                         content: r#"{"schema_version":"research-analysis-v1"}"#.to_owned(),
                         usage: ProviderUsage { input_tokens: 100, output_tokens: 256 },
+                        provider_status: "completed".to_owned(),
                         finish_reason: Some("length".to_owned()),
                         tool_calls_returned: false,
+                        unsupported_content_returned: false,
                         provider_reported_model_id: Some("fixture-truncated".to_owned()),
                     })
                 })
@@ -600,8 +677,10 @@ mod tests {
                     Ok(ProviderResponse {
                         content: r#"{"approve_order":true}"#.to_owned(),
                         usage: ProviderUsage { input_tokens: 20, output_tokens: 5 },
+                        provider_status: "completed".to_owned(),
                         finish_reason: None,
                         tool_calls_returned: false,
+                        unsupported_content_returned: false,
                         provider_reported_model_id: None,
                     })
                 })

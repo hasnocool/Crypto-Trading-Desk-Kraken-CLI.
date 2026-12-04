@@ -19,7 +19,7 @@ This milestone does not create a scanning pipeline, news fetcher, database, dash
 
 ### Google Gemini
 
-\`GeminiProvider\` uses the current Gemini Interactions API endpoint \`POST /v1beta/interactions\`, sends the API key in \`x-goog-api-key\`, requests JSON using a response schema, and declares no tools or function definitions, so no model tool can be invoked. The Gemini-facing schema omits item-count and string-length hints that some Interactions model builds reject; Rust-side validation still enforces all input/output limits.
+\`GeminiProvider\` uses the current Gemini Interactions API endpoint \`POST /v1beta/interactions\`, sends the API key in \`x-goog-api-key\`, requests JSON using a response schema, and declares no tools or function definitions, so no model tool can be invoked. The Gemini-facing schema omits array-count and string-length bounds to keep the constrained-decoding grammar smaller; Rust-side validation enforces every input/output limit. Current Gemini documentation supports `minItems` and `maxItems`, but notes that array bounds increase schema state-space complexity. `minLength` and `maxLength` are not enforced by the grammar engine and must be checked by the client.
 
 The key is supplied to the provider constructor; it is not part of \`ResearchInput\`, prompts or \`AgentRunRecord\`. The request sets \`store: false\`, because Gemini stores Interactions by default and this adapter does not need server-side conversation history. The provider's \`Debug\` output redacts the key, redirects are disabled, and environment proxy routing is disabled for the provider client. Load the key through an OS secret manager or equivalent protected bootstrap; never put it in command arguments, source, repository config or logs.
 
@@ -30,6 +30,12 @@ Gemini Interactions may return the requested model alias without exposing the ex
 \`LlamaCppProvider\` uses the OpenAI-compatible \`/v1/chat/completions\` API with strict JSON-schema response formatting. It accepts loopback URLs only (\`localhost\`, \`127.0.0.1\`, or an IP loopback address), rejects URL credentials/query/fragment components, disables redirects and environment proxies, and bounds response size.
 
 It does not accept arbitrary remote OpenAI-compatible endpoints in this milestone. This keeps local research content from being sent to an accidentally configured external server.
+
+### Gemini Interaction status and step handling
+
+The Interactions API returns a required interaction status. Only `completed` can proceed to output parsing. `incomplete` (including max-token truncation), `failed`, `cancelled`, `in_progress` and `requires_continuation` become incomplete research; `requires_action` and any tool step are rejected as tool use. Provider usage is retained whenever it is present, even for failed/incomplete responses or a billable response with no visible text step. Non-text model output is marked as a provider-protocol anomaly.
+
+The request sets `generation_config.tool_choice = "none"` and declares no `tools` array. Tool/function calls are never executed.
 
 ## Research input contract
 
@@ -43,7 +49,7 @@ It does not accept arbitrary remote OpenAI-compatible endpoints in this mileston
 
 The input validator rejects future-dated evidence, duplicate IDs, empty evidence bundles, empty text, control characters, oversized items and oversized aggregate bytes. The prompt embeds evidence as untrusted quoted content. It does not grant the model network, shell, filesystem, exchange or arbitrary tool access.
 
-Every agent output must reference the exact supplied snapshot, use the exact requested horizon and only cite evidence IDs present in the request. Extra JSON properties are rejected. Confidence is an integer in basis points from 0 through 10,000; horizon is bounded and explicit. The strict application parser remains authoritative even when a provider accepts JSON Schema generation constraints. For Gemini, item-count and string-length hints are stripped from the provider-facing schema for compatibility; Rust enforces the hard limits locally.
+Every agent output must reference the exact supplied snapshot, use the exact requested horizon and only cite evidence IDs present in the request. The coordinator also requires its `as_of_ms` argument to equal `ResearchInput.observed_at_ms`. Extra JSON properties are rejected. Confidence is an integer in basis points from 0 through 10,000; horizon is bounded and explicit. The strict application parser remains authoritative even when a provider accepts JSON Schema generation constraints. For Gemini, item-count and string-length hints are stripped from the provider-facing schema for compatibility; Rust enforces the hard limits locally.
 
 ## Orchestration, cancellation and budgets
 
@@ -134,12 +140,12 @@ The pricing values above are placeholders and must be set to the current provide
 
 ## Validation status and remaining work
 
-The crate contains deterministic fake-provider tests for strict schema/evidence validation, bounded concurrency, snapshot provenance, budget preflight, provider failures, prompt-injection handling, frozen dataset integrity and forward-label isolation. They are not yet compiled or executed in this environment.
+The crate contains deterministic fake-provider tests for strict schema/evidence validation, bounded concurrency, snapshot/as-of provenance, budget preflight, provider failures, prompt-injection handling, frozen dataset integrity and forward-label isolation. Unit-level fake HTTP tests cover Gemini and llama.cpp payloads, headers, status handling, response limits and redirects. None of these tests have been compiled or executed in this environment.
 
 Before Milestone 4 is complete:
 - Run workspace formatting, check, tests and Clippy on a Rust-enabled host; resolve all failures.
 - Refresh \`Cargo.lock\`.
-- Add HTTP contract tests using a fake server for Gemini Interactions and llama.cpp request/response shapes, size limits, status errors and redirects.
+- Execute the fake HTTP contract tests using a Rust-enabled host and fix any request/response contract failures.
 - Add timeout/cancellation and reported/unknown-cost accounting tests.
 - Verify provider pricing, model identifiers, model retention/zero-data-retention settings and supported JSON schema behavior against the selected provider accounts.
 - Review prompts and adversarial evidence fixtures; verify untrusted evidence cannot broaden capabilities.
@@ -151,5 +157,5 @@ No agent output is execution approval or evidence of profitability.
 ## Provider references
 
 - Google Gemini [Interactions API](https://ai.google.dev/gemini-api/docs/interactions) — current recommended API; REST endpoint, request format and stateless \`store=false\` option.
-- Google Gemini [Structured outputs](https://ai.google.dev/gemini-api/docs/structured-output) — JSON Schema response formatting and supported schema subset.
+- Google Gemini [Structured outputs](https://ai.google.dev/gemini-api/docs/structured-output) — JSON Schema response formatting, supported array constraints, and client-side validation requirements.
 - [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/examples/server) — local OpenAI-compatible server interface; verify the installed server build and JSON-schema support before use.
