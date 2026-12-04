@@ -5,7 +5,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 5 — Local paper portfolio and deterministic risk engine (all milestones 0-5 merged to main)
-- Status: Milestones 0–5 reviewed, repaired where the stacked branches were never built against their own pinned dependencies, validated locally, and merged (PRs #1-#6 all MERGED)
+- Status: Milestones 0–6 reviewed, repaired where the stacked branches were never built against their own pinned dependencies, validated locally, and merged (PRs #1-#8 all MERGED); Milestone 6 adds live Kraken spot paper trading
 - Runtime trading capability: local paper simulation only; no live execution
 - Authentication: no API key or private route is used for market data
 - Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passes on `main` and on every milestone branch (formatting, Clippy `-D warnings`, 118 workspace tests on `main`). Cross-milestone repairs: every branch failed `cargo fmt --check`, clippy lints from the current toolchain, or compilation against its own pinned `reqwest 0.13`/`thiserror 2.0`/`serde` workspace dependencies; tests that never ran were fixed (duplicate-timestamp gap fixture, ATR-driven non-positive stop fixtures, per-fill minimum-notional disagreement, partial-fill stop flow); the Milestone 2 hardening (property tests, indicator timestamp-alignment tests, VWAP zero-volume handling, typed validation causes, exact default constants) was restored across the stack during merge resolution.
