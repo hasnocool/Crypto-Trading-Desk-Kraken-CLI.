@@ -23,7 +23,7 @@ The kraken-public crate has no credential type, signing function, private route,
 5. It rejects stale snapshots/series and emits either NoTrade or a long-only TradeCandidate proposal linked to the exact snapshot ID.
 6. Candidate output is research-only; deterministic risk code in a later milestone is the only paper-order authorization boundary.
 
-Indicator calculations use 12-decimal output precision and documented half-away-from-zero rounding. Return volatility is not annualized; timeframe-dependent annualization remains the caller's responsibility.
+Indicator calculations use at most 12-decimal output precision (trailing zeros are normalized away) and documented half-away-from-zero rounding. Return volatility is not annualized; timeframe-dependent annualization remains the caller's responsibility.
 
 ## Dependency direction
 

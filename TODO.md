@@ -5,11 +5,11 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 2 — Deterministic analytics and strategy baselines
-- Status: Milestone 1 remains unverified on feat/milestone-1-kraken-public-data; Milestone 2 implementation scaffold committed to feat/milestone-2-deterministic-analytics (Draft PR #3)
+- Status: Milestone 1 verified locally (see its branch TODO); Milestone 2 repaired and verified locally (Draft PR #3)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
-- Validation status: not run; this environment has no cargo, rustc or rustfmt
-- Lockfile status: Cargo.lock must be regenerated on a Rust-enabled host after resolving new workspace dependencies
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 45 workspace tests). Repairs applied on this branch: restored the `desk market analyze` command accidentally dropped during conflict resolution, fixed DecimalError to implement std::error::Error for thiserror 2.0, built the REST query string on the URL for reqwest 0.13, deduplicated the analytics scale constant, replaced silent zero-fallback risk defaults with exact constants, preserved typed snapshot/candidate validation causes in StrategyError, made VWAP skip zero-volume windows instead of failing, and added deterministic property and timestamp-alignment tests.
+- Lockfile status: regenerated and committed on the Rust-enabled host
 
 ## Milestone 0 — Project foundation and contracts
 
@@ -77,9 +77,9 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ### Remaining before Milestone 2 can be marked complete
 
-- [ ] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
-- [ ] Regenerate and commit Cargo.lock after dependency resolution.
-- [ ] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding.
+- [x] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
+- [x] Regenerate and commit Cargo.lock after dependency resolution.
+- [x] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding (deterministic seeded tests; no new test dependency).
 - [ ] Add CLI/service integration fixtures for each REST interval and the final in-progress candle exclusion.
 - [ ] Freeze historical datasets and compare each baseline with no-trade and appropriate benchmarks after fee/spread/slippage assumptions.
 - [ ] Add immutable strategy configuration manifests and reproducible experiment result records.
