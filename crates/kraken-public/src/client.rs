@@ -129,7 +129,16 @@ impl KrakenPublicClient {
         // No credentials or auth headers are added. This client addresses only
         // Kraken's public Spot REST base path. Keep the limiter permit until
         // request initiation and response headers complete.
-        let response = self.http.get(url).query(params).send().await?;
+        // reqwest 0.13 removed RequestBuilder::query, so the query string is
+        // built on the URL itself with the url crate.
+        let mut url = url;
+        if !params.is_empty() {
+            let mut query = url.query_pairs_mut();
+            for (key, value) in params {
+                query.append_pair(key, value);
+            }
+        }
+        let response = self.http.get(url).send().await?;
         drop(permit);
         let status = response.status();
         if status == StatusCode::TOO_MANY_REQUESTS {
