@@ -1,0 +1,10 @@
+version = 4
+
+[[package]]
+name = "desk-cli"
+version = "0.1.0"
+dependencies = ["trading-domain"]
+
+[[package]]
+name = "trading-domain"
+version = "0.1.0"

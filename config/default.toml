@@ -1,0 +1,45 @@
+[application]
+name = "Kraken AI Trading Desk"
+mode = "research"
+timezone = "UTC"
+bind_address = "127.0.0.1"
+port = 8787
+
+[market]
+venue = "kraken"
+asset_class = "spot"
+quote_currencies = ["USD"]
+watchlist = ["BTC/USD", "ETH/USD"]
+timeframes_seconds = [60, 300, 900, 3600]
+max_snapshot_age_seconds = 15
+max_concurrent_symbols = 8
+
+[paper]
+starting_currency = "USD"
+starting_equity = "10000"
+max_positions = 3
+
+[limits]
+max_trade_risk_bps = 25
+max_open_risk_bps = 100
+daily_loss_limit_bps = 150
+max_single_asset_notional_bps = 2000
+allow_short = false
+allow_leverage = false
+allow_live_orders = false
+allow_withdrawals = false
+
+[agents]
+enabled = false
+max_concurrent_agents = 3
+max_calls_per_analysis = 12
+analysis_timeout_seconds = 90
+daily_cost_limit_usd = "2.00"
+
+[storage]
+database_path = "data/desk.sqlite3"
+busy_timeout_ms = 5000
+
+[logging]
+level = "info"
+redact_secrets = true
