@@ -15,6 +15,8 @@ A local-first, Rust-based cryptocurrency research and paper-trading workstation 
 
 ## Milestone 2 — deterministic analytics
 
+Implementation branch: `feat/milestone-2-deterministic-analytics` · [Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3)
+
 The workspace includes:
 
 - trading-analytics: exact-decimal SMA, EMA, Wilder RSI, MACD, Wilder ATR, rolling VWAP, rolling return volatility and Bollinger bands.
