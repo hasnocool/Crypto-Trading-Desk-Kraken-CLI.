@@ -4,7 +4,7 @@
 **Plan date:** 2026-12-04  
 **Implementation branch:** `feat/milestone-4-specialist-research-agents`  
 **Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2) · [Milestone 2 Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3) · [Milestone 3 Draft PR #4](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/4) · [Milestone 4 Draft PR #5](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/5)  
-**Status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds committed on stacked branches; Rust checks, lockfile generation, live Kraken verification and provider contract test execution pending  
+**Status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds committed on stacked branches; Rust checks, lockfile generation, live Kraken verification and provider contract tests pending  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
 > This document defines the proposed product, architecture, safety model, delivery milestones, and evidence required before any strategy can be considered for further testing. It does not claim that AI can predict markets or produce profits. The system must earn trust through reproducible results after trading costs and risk controls.
@@ -767,8 +767,7 @@ Deliverables:
 - Snapshot-scoped specialist contracts for market regime, technical, microstructure, supplied news/context, strategy criticism and risk criticism.
 - Strict response schema validation and evidence-reference allow-listing.
 - Bounded parallel orchestration, per-call/session deadlines, cancellation, token/cost reservations and unknown-cost accounting.
-- Provider, requested/reported model, prompt version, snapshot, interaction status, latency, usage, cost and tool-use provenance.
-- Fake HTTP contract tests for Gemini and llama.cpp request/response handling, size bounds, status errors and redirect rejection.
+- Provider, requested/reported model, prompt version, snapshot, latency, usage, cost and tool-use provenance.
 - Frozen chronological research-set evaluation with future labels isolated from prompts; accuracy, coverage, confidence-gap and confusion-matrix reports.
 - Provider and security documentation plus ADR-0005.
 
@@ -776,8 +775,6 @@ Exit criteria:
 - Invalid, missing, mismatched, over-budget or timed-out output degrades to incomplete/insufficient evidence, never an approval.
 - Tool/function calls are disabled and rejected; agents have no shell, filesystem, exchange, account or order capability.
 - Reports are reproducible against frozen input/evidence, dataset hashes and prompt/model versions.
-- The coordinator as-of timestamp must equal the snapshot observation timestamp.
-- Non-completed Gemini interaction statuses (including incomplete/truncated) preserve returned usage but cannot be accepted as valid assessments.
 - Unknown provider billing is reported separately; provider costs are reserved before dispatch.
 - Rust formatting, compilation, unit/integration tests and Clippy pass; Cargo.lock is regenerated.
 - Frozen evaluation labels are independently sourced and temporally valid; performance is evaluated on chronological out-of-sample data.
@@ -945,3 +942,8 @@ The project is not considered usable merely because the dashboard renders or age
 - [Crypto Trading Desk](https://github.com/hugoguerrap/crypto-claude-desk) — multi-agent workflow and dashboard design reference.
 
 Upstream interfaces evolve independently. Re-check the API docs, rate limits, release notes and licenses before changing integrations or adding dependencies.
+
+
+## Milestone 5 implementation status
+
+A local paper portfolio scaffold is now proposed on `feat/milestone-5-paper-portfolio-risk` (Draft PR #6). It includes deterministic risk authorization, an event-sourced local ledger, simulated long Spot fills, a bounded async journal, and CLI journal controls. This remains unverified: Cargo.lock refresh, Rust format/check/test/Clippy, property/concurrency/crash testing and dashboard/API work are outstanding. No private Kraken route or live execution is included.

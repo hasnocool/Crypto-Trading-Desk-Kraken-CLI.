@@ -123,23 +123,19 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Add strict typed JSON output contract; reject extra fields, invalid confidence/horizon, wrong role/snapshot and unknown evidence IDs.
 - [x] Treat every evidence summary as untrusted quoted data and limit agent inputs to caller-supplied evidence.
 - [x] Add bounded asynchronous parallel orchestration, per-call/session timeouts and cancellation by dropping unfinished futures.
-- [x] Require the coordinator as-of timestamp to equal the exact input snapshot timestamp.
 - [x] Preflight request count, estimated input bytes/tokens, output reservations and worst-case cost.
 - [x] Record provider, requested/reported model, prompt version, snapshot, reference time, latency, usage, estimated cost and tool-use status.
 - [x] Record failed attempts with unknown provider billing separately; incomplete/over-budget runs have insufficient-evidence stance.
 - [x] Add frozen chronological research sets with SHA-256 manifests and forward-return labels isolated from prompts.
 - [x] Add per-role accuracy, coverage, confidence gap and confusion matrix evaluation.
-- [x] Retain evaluator and coordinator budget configuration in historical evaluation results.
 - [x] Document provider setup, security boundaries, limitations and ADR-0005.
 
 ### Remaining before Milestone 4 can be marked complete
 
 - [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
 - [ ] Refresh and commit Cargo.lock after dependency resolution.
-- [x] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits and redirect rejection (execution still pending).
-- [ ] Run the fake HTTP contract tests on a Rust-enabled host and verify no-proxy/loopback isolation.
-- [x] Add per-call timeout, session-wide cancellation and queued-not-dispatched cost-accounting tests.
-- [ ] Execute timeout/cancellation, tool-call, output-token, unknown-cost and budget-boundary tests on a Rust-enabled host; the full suite remains unexecuted.
+- [ ] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits, redirects and no-proxy policy.
+- [ ] Add timeout/cancellation, tool-call, over-token-limit, unknown-cost and budget-boundary tests.
 - [ ] Verify selected provider account pricing, model support, retention/zero-data-retention settings and structured-output behavior.
 - [ ] Add adversarial prompt-injection fixtures and validate all roles against untrusted evidence.
 - [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.
@@ -184,3 +180,15 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [ ] Withdrawals, deposits, transfers, margin, leverage and derivatives.
 - [ ] Wallet custody or private-key signing.
 - [ ] Autonomous modification of active strategy or risk parameters.
+
+
+## Milestone 5 — Local paper portfolio and risk engine
+
+- [x] Add local-only deterministic Decimal risk checks and a crate-private paper authorization capability.
+- [x] Add a schema-versioned event ledger and long-only simulated Spot orders/fills.
+- [x] Add bounded asynchronous JSONL persistence and a persistence-failing closed session wrapper.
+- [x] Add operator CLI controls for paper journal init/status/pause/resume/kill.
+- [ ] Run Rust format/check/test/Clippy and refresh Cargo.lock on a Rust-enabled host.
+- [ ] Add property, concurrency, crash/restart and disk-failure tests; build dashboard/API.
+
+Status: implementation scaffold committed in Draft PR #6; Milestones 1–5 remain unverified until the stated validation gates pass.

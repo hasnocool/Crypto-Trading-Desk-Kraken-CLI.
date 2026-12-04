@@ -1,0 +1,23 @@
+#![forbid(unsafe_code)]
+
+//! Local-only spot paper portfolio, deterministic risk gates and simulated fills.
+//! This crate has no exchange client, account credentials, private endpoint,
+//! order-entry API or live-trading type.
+
+mod executor;
+mod journal;
+mod ledger;
+mod risk;
+mod session;
+
+pub use executor::{MarketProcessingResult, PaperBroker, PaperError, SubmitOutcome};
+pub use journal::{JournalError, MAX_JOURNAL_BYTES, PaperJournalStore};
+pub use ledger::{
+    LedgerError, PaperEvent, PaperEventKind, PaperExitReason, PaperFill, PaperLedger,
+    PaperOrder, PaperOrderSide, PaperOrderStatus, PaperOrderType, PaperPosition, PAPER_EVENT_SCHEMA_VERSION,
+};
+pub use session::{PaperSession, PaperSessionError};
+pub use risk::{
+    ExecutionAssumptions, PaperConfig, RiskAssessment, RiskConfigError, RiskEngine,
+    PaperRiskAuthorization, RiskRejection, RiskSizing,
+};
