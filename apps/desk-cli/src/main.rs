@@ -9,11 +9,9 @@ use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue};
-use trading_domain::{ExecutionMode, InstrumentId, Venue};
 use trading_analytics::OhlcvBar;
-use trading_strategy::{
-    BaselineStrategy, StrategyConfig, StrategyError, evaluate_baseline,
-};
+use trading_domain::{ExecutionMode, InstrumentId, Venue};
+use trading_strategy::{BaselineStrategy, StrategyConfig, StrategyError, evaluate_baseline};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -46,7 +44,9 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         Some("market") => market_command(&args[1..]).await?,
         Some("help") | None => print_help(),
         Some(other) => {
-            return Err(Error::new(ErrorKind::InvalidInput, format!("unknown command: {other}")).into());
+            return Err(
+                Error::new(ErrorKind::InvalidInput, format!("unknown command: {other}")).into(),
+            );
         }
     }
     Ok(())
@@ -57,17 +57,22 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
     match args.first().map(String::as_str) {
         Some("instruments") => {
             let instruments = fetch_instrument_catalogue().await?;
-            let online = instruments.iter()
+            let online = instruments
+                .iter()
                 .filter(|pair| pair.status.as_deref() == Some("online"))
                 .collect::<Vec<_>>();
             for pair in &online {
-                println!("{:12} {}/{}", pair.symbol, pair.base_asset, pair.quote_asset);
+                println!(
+                    "{:12} {}/{}",
+                    pair.symbol, pair.base_asset, pair.quote_asset
+                );
             }
             println!("{} online Kraken Spot v2 instruments", online.len());
         }
         Some("pairs") => {
             let pairs = client.asset_pairs().await?;
-            let online = pairs.iter()
+            let online = pairs
+                .iter()
                 .filter(|pair| pair.status.as_deref() == Some("online"))
                 .collect::<Vec<_>>();
             for pair in &online {
@@ -81,9 +86,9 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
             println!("{} online public REST spot pairs", online.len());
         }
         Some("ticker") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market ticker XBTUSD"
-            ))?;
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(ErrorKind::InvalidInput, "usage: desk market ticker XBTUSD")
+            })?;
             let ticker = client.ticker(pair).await?;
             println!("pair: {}", ticker.pair_key);
             println!("bid: {}", ticker.bid);
@@ -95,39 +100,57 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
             println!("received_at_ms: {}", ticker.received_at_ms);
         }
         Some("analyze") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market analyze BTC/USD 60"
-            ))?;
-            let raw_interval = args.get(2).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market analyze BTC/USD 60"
-            ))?;
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk market analyze BTC/USD 60",
+                )
+            })?;
+            let raw_interval = args.get(2).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk market analyze BTC/USD 60",
+                )
+            })?;
             market_analyze(&client, pair, raw_interval).await?;
         }
         Some("ohlc") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60"
-            ))?;
-            let raw_interval = args.get(2).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60"
-            ))?;
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60")
+            })?;
+            let raw_interval = args.get(2).ok_or_else(|| {
+                Error::new(ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60")
+            })?;
             let interval = OhlcInterval::from_str(raw_interval)
                 .map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
             let result = client.ohlc(pair, interval).await?;
             println!("pair: {}", result.pair_key);
             println!("candles: {}", result.candles.len());
-            println!("cursor: {}", result.last_cursor.as_deref().unwrap_or("unavailable"));
+            println!(
+                "cursor: {}",
+                result.last_cursor.as_deref().unwrap_or("unavailable")
+            );
             if let Some(last) = result.candles.last() {
                 println!("latest candle open time: {}", last.open_time_seconds);
-                println!("latest candle is current/incomplete: {}", last.is_current_interval);
+                println!(
+                    "latest candle is current/incomplete: {}",
+                    last.is_current_interval
+                );
                 println!("latest close: {}", last.close);
             }
         }
         Some("depth") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market depth XBTUSD [count]"
-            ))?;
-            let depth = args.get(2).map(|value| value.parse::<u16>())
-                .transpose()?.unwrap_or(10);
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk market depth XBTUSD [count]",
+                )
+            })?;
+            let depth = args
+                .get(2)
+                .map(|value| value.parse::<u16>())
+                .transpose()?
+                .unwrap_or(10);
             let book = client.order_book(pair, depth).await?;
             println!("pair: {}", book.pair_key);
             println!("bids: {}", book.bids.len());
@@ -139,9 +162,13 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
                 println!("best_ask: {} @ {}", best_ask.price, best_ask.quantity);
             }
         }
-        _ => return Err(Error::new(
-            ErrorKind::InvalidInput, "usage: desk market <instruments|pairs|ticker|analyze|ohlc|depth> ..."
-        ).into()),
+        _ => {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "usage: desk market <instruments|pairs|ticker|analyze|ohlc|depth> ...",
+            )
+            .into());
+        }
     }
     Ok(())
 }
@@ -153,8 +180,12 @@ async fn market_analyze(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let interval = OhlcInterval::from_str(raw_interval)
         .map_err(|message| Error::new(ErrorKind::InvalidInput, message))?;
-    let (base, quote) = pair.split_once('/')
-        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "analysis symbol must use BASE/QUOTE, for example BTC/USD"))?;
+    let (base, quote) = pair.split_once('/').ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "analysis symbol must use BASE/QUOTE, for example BTC/USD",
+        )
+    })?;
     if base.is_empty() || quote.is_empty() || quote.contains('/') {
         return Err(Error::new(ErrorKind::InvalidInput, "invalid BASE/QUOTE symbol").into());
     }
@@ -174,13 +205,19 @@ async fn market_analyze(
         .checked_mul(60)
         .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval overflow"))?;
 
-    let bars = ohlc.candles.iter()
+    let bars = ohlc
+        .candles
+        .iter()
         .filter(|candle| !candle.is_current_interval)
         .map(|candle| {
-            let close_seconds = candle.open_time_seconds
+            let close_seconds = candle
+                .open_time_seconds
                 .checked_add(interval_seconds)
-                .ok_or_else(|| Error::new(ErrorKind::InvalidData, "candle close timestamp overflow"))?;
-            let timestamp_ms = close_seconds.checked_mul(1_000)
+                .ok_or_else(|| {
+                    Error::new(ErrorKind::InvalidData, "candle close timestamp overflow")
+                })?;
+            let timestamp_ms = close_seconds
+                .checked_mul(1_000)
                 .ok_or_else(|| Error::new(ErrorKind::InvalidData, "candle timestamp overflow"))?;
             OhlcvBar::new(
                 timestamp_ms,
@@ -189,30 +226,37 @@ async fn market_analyze(
                 candle.low,
                 candle.close,
                 candle.volume,
-            ).map_err(|error| Error::new(ErrorKind::InvalidData, format!("invalid OHLCV candle: {error:?}")))
+            )
+            .map_err(|error| {
+                Error::new(
+                    ErrorKind::InvalidData,
+                    format!("invalid OHLCV candle: {error:?}"),
+                )
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let instrument = InstrumentId::new(
-        Venue::Kraken,
-        symbol.clone(),
-        base,
-        quote,
-    ).map_err(|_| Error::new(ErrorKind::InvalidInput, "invalid Kraken instrument symbol"))?;
+    let instrument = InstrumentId::new(Venue::Kraken, symbol.clone(), base, quote)
+        .map_err(|_| Error::new(ErrorKind::InvalidInput, "invalid Kraken instrument symbol"))?;
     let snapshot_id = format!(
         "kraken-public-ticker:{}:{}",
-        ticker.pair_key,
-        ticker.received_at_ms
+        ticker.pair_key, ticker.received_at_ms
     );
     let snapshot = ticker.to_market_snapshot(instrument, snapshot_id);
-    snapshot.validate()
-        .map_err(|error| Error::new(ErrorKind::InvalidData, format!("invalid market snapshot: {error:?}")))?;
+    snapshot.validate().map_err(|error| {
+        Error::new(
+            ErrorKind::InvalidData,
+            format!("invalid market snapshot: {error:?}"),
+        )
+    })?;
 
     let now_ms = i64::try_from(
-        SystemTime::now().duration_since(UNIX_EPOCH)
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock is before Unix epoch"))?
-            .as_millis()
-    ).map_err(|_| Error::new(ErrorKind::InvalidData, "system clock timestamp overflow"))?;
+            .as_millis(),
+    )
+    .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock timestamp overflow"))?;
     let mut config = StrategyConfig::default();
     config.bar_interval_ms = interval_seconds
         .checked_mul(1_000)
@@ -230,7 +274,10 @@ async fn market_analyze(
     for strategy in BaselineStrategy::ALL {
         match evaluate_baseline(strategy, &bars, &snapshot, now_ms, config) {
             Ok(result) => {
-                println!("{} v{}: {:?}", result.strategy_id, result.strategy_version, result.signal);
+                println!(
+                    "{} v{}: {:?}",
+                    result.strategy_id, result.strategy_version, result.signal
+                );
                 for reason in &result.reasons {
                     println!("  - {reason}");
                 }
@@ -250,7 +297,8 @@ async fn market_analyze(
                 return Err(Error::new(
                     ErrorKind::InvalidData,
                     format!("{} evaluation failed: {error:?}", strategy.id()),
-                ).into());
+                )
+                .into());
             }
         }
         println!();
@@ -275,5 +323,7 @@ fn print_help() {
     println!("  desk market depth XBTUSD 10");
     println!("All market commands use the unauthenticated public Kraken Spot API.");
     println!("No authenticated route or live trading command exists in this build.");
-    println!("Analyze uses public ticker + completed OHLC candles and emits research-only candidates.");
+    println!(
+        "Analyze uses public ticker + completed OHLC candles and emits research-only candidates."
+    );
 }
