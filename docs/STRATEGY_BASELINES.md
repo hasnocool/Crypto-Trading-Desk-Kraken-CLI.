@@ -45,7 +45,7 @@ The candidate is not an exchange order. Only the deterministic risk engine in a 
 
 ## Freshness and determinism
 
-The evaluator receives now_ms explicitly and never reads the system clock. The snapshot must be Valid and within max_snapshot_age_ms. The most recent completed bar must be no older than the configured number of candle intervals. Invalid OHLC geometry, non-monotonic timestamps, missing price, stale snapshots, stale bars, invalid configuration and arithmetic overflow fail closed.
+The evaluator receives now_ms explicitly and never reads the system clock. The snapshot must be Valid and within max_snapshot_age_ms. The most recent completed bar must be no older than the configured number of candle intervals (bar_interval_ms × max_bar_age_intervals). Invalid OHLC geometry, non-monotonic timestamps, missing price, stale snapshots, stale bars, invalid configuration and arithmetic overflow fail closed.
 
 Historical replay supplies historical timestamps and frozen inputs to reproduce the same evaluation. Candidate IDs are derived from strategy ID, strategy version and snapshot ID.
 

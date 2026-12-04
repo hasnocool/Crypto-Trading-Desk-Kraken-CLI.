@@ -283,7 +283,7 @@ mod tests {
     fn d(v: i128, s: u32) -> Decimal { Decimal::new(v, s).expect("fixture") }
     fn fixture() -> (Vec<OhlcvBar>, MarketSnapshot, i64) {
         let mut bars = (0_i128..30).map(|i| {
-            let c = d(1_000 + i * 10, 1);
+            let c = d(1_000 + (i % 4) * 10, 1);
             OhlcvBar::new((i + 1) as i64 * 60_000, c, c.checked_add(d(2,1)).expect("high"),
                 c.checked_sub(d(2,1)).expect("low"), c, d(10,0)).expect("bar")
         }).collect::<Vec<_>>();
