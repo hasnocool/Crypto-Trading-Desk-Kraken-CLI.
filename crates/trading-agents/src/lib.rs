@@ -13,16 +13,16 @@ mod prompt;
 mod providers;
 
 pub use contracts::{
-    AgentAnalysis, AgentFailure, AgentOutcome, AgentOutputError, AgentRunRecord, AgentSpec, AgentStance,
-    EvidenceItem, EvidenceReference, ModelPricing, ResearchBudget, ResearchInput,
-    ResearchSession, ResearchSummary, SpecialistRole, SummaryStance, InputError,
+    AgentAnalysis, AgentFailure, AgentOutcome, AgentOutputError, AgentRunRecord, AgentSpec,
+    AgentStance, EvidenceItem, EvidenceReference, InputError, ModelPricing, ResearchBudget,
+    ResearchInput, ResearchSession, ResearchSummary, SpecialistRole, SummaryStance,
     parse_agent_analysis, response_json_schema,
 };
 pub use coordinator::{CoordinatorError, ResearchCoordinator};
 pub use evaluation::{
-    AgentScorecard, EvaluationConfig, EvaluationError, FrozenResearchManifest,
-    FrozenResearchSet, LabeledResearchCase, ResearchEvaluation,
-    MAX_FROZEN_RESEARCH_CASES, evaluate_frozen_research_set,
+    AgentScorecard, EvaluationConfig, EvaluationError, FrozenResearchManifest, FrozenResearchSet,
+    LabeledResearchCase, MAX_FROZEN_RESEARCH_CASES, ResearchEvaluation,
+    evaluate_frozen_research_set,
 };
 pub use providers::{
     GeminiProvider, LlamaCppProvider, ModelProvider, ProviderError, ProviderRequest,

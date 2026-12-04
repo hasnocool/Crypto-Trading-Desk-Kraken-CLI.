@@ -4,7 +4,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
-use tokio::time::{Interval, Instant, MissedTickBehavior, interval_at, timeout};
+use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
@@ -26,7 +26,8 @@ pub struct KrakenTickerStream {
 impl KrakenTickerStream {
     /// Connect to Kraken's public Spot WebSocket v2 feed. No API key is used.
     pub async fn connect(symbols: &[String]) -> Result<Self, KrakenPublicError> {
-        if symbols.is_empty() || symbols.len() > 50
+        if symbols.is_empty()
+            || symbols.len() > 50
             || symbols.iter().any(|symbol| !valid_symbol(symbol))
         {
             return Err(KrakenPublicError::InvalidParameter(
@@ -48,14 +49,13 @@ impl KrakenTickerStream {
             },
             "req_id": 1
         });
-        socket.send(Message::Text(request.to_string().into())).await?;
+        socket
+            .send(Message::Text(request.to_string().into()))
+            .await?;
 
         // Keep a persistent application-level ping interval across next_update
         // calls. The 45-second interval is our proactive connection-health policy.
-        let mut keepalive = interval_at(
-            Instant::now() + KEEPALIVE_INTERVAL,
-            KEEPALIVE_INTERVAL,
-        );
+        let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         Ok(Self {
@@ -113,11 +113,17 @@ impl KrakenTickerStream {
 
 fn valid_symbol(symbol: &str) -> bool {
     let mut parts = symbol.split('/');
-    let Some(base) = parts.next() else { return false };
-    let Some(quote) = parts.next() else { return false };
+    let Some(base) = parts.next() else {
+        return false;
+    };
+    let Some(quote) = parts.next() else {
+        return false;
+    };
     parts.next().is_none()
-        && !base.is_empty() && !quote.is_empty()
-        && base.len() <= 12 && quote.len() <= 12
+        && !base.is_empty()
+        && !quote.is_empty()
+        && base.len() <= 12
+        && quote.len() <= 12
         && base.bytes().all(|byte| byte.is_ascii_alphanumeric())
         && quote.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
@@ -128,7 +134,8 @@ fn valid_symbol(symbol: &str) -> bool {
 /// BTC/USD). REST AssetPairs.wsname remains useful alias metadata, but this
 /// snapshot is the source used to validate current v2 subscription symbols.
 /// Tokenized assets are explicitly excluded.
-pub async fn fetch_instrument_catalogue() -> Result<Vec<crate::models::InstrumentPair>, KrakenPublicError> {
+pub async fn fetch_instrument_catalogue()
+-> Result<Vec<crate::models::InstrumentPair>, KrakenPublicError> {
     let (mut socket, _) = timeout(CONNECT_TIMEOUT, connect_async(PUBLIC_WS_V2_URL))
         .await
         .map_err(|_| KrakenPublicError::WebSocketConnectTimeout)??;
@@ -143,7 +150,9 @@ pub async fn fetch_instrument_catalogue() -> Result<Vec<crate::models::Instrumen
         },
         "req_id": 2
     });
-    socket.send(Message::Text(request.to_string().into())).await?;
+    socket
+        .send(Message::Text(request.to_string().into()))
+        .await?;
 
     timeout(CONNECT_TIMEOUT, async {
         loop {

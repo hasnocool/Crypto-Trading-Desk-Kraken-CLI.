@@ -5,6 +5,6 @@
 mod baseline;
 
 pub use baseline::{
-    BaselineStrategy, StrategyConfig, StrategyError, StrategyEvaluation,
-    StrategyFeatures, StrategySignal, evaluate_baseline,
+    BaselineStrategy, StrategyConfig, StrategyError, StrategyEvaluation, StrategyFeatures,
+    StrategySignal, evaluate_baseline,
 };

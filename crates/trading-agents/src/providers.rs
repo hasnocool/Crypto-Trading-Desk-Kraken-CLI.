@@ -2,8 +2,8 @@ use std::net::IpAddr;
 use std::str::FromStr;
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
 use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -85,9 +85,8 @@ impl GeminiProvider {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| ProviderError::InvalidConfiguration)?;
-        let endpoint = Url::parse(
-            "https://generativelanguage.googleapis.com/v1beta/interactions",
-        ).map_err(|_| ProviderError::InvalidConfiguration)?;
+        let endpoint = Url::parse("https://generativelanguage.googleapis.com/v1beta/interactions")
+            .map_err(|_| ProviderError::InvalidConfiguration)?;
         Ok(Self {
             api_key,
             endpoint,
@@ -107,7 +106,8 @@ impl GeminiProvider {
 
 impl std::fmt::Debug for GeminiProvider {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("GeminiProvider")
+        formatter
+            .debug_struct("GeminiProvider")
             .field("api_key", &"[REDACTED]")
             .field("max_response_bytes", &self.max_response_bytes)
             .finish_non_exhaustive()
@@ -115,7 +115,9 @@ impl std::fmt::Debug for GeminiProvider {
 }
 
 impl ModelProvider for GeminiProvider {
-    fn provider_id(&self) -> &'static str { "google-gemini" }
+    fn provider_id(&self) -> &'static str {
+        "google-gemini"
+    }
 
     fn complete<'a>(
         &'a self,
@@ -126,7 +128,9 @@ impl ModelProvider for GeminiProvider {
                 return Err(ProviderError::InvalidConfiguration);
             }
             let body = gemini_interaction_body(&request);
-            let response = self.client.post(self.endpoint.clone())
+            let response = self
+                .client
+                .post(self.endpoint.clone())
                 .header("x-goog-api-key", self.api_key.as_str())
                 .header(CONTENT_TYPE, "application/json")
                 .json(&body)
@@ -150,19 +154,25 @@ pub struct LlamaCppProvider {
 
 impl LlamaCppProvider {
     pub fn new(base_url: &str, timeout: Duration) -> Result<Self, ProviderError> {
-        if timeout.is_zero() { return Err(ProviderError::InvalidConfiguration); }
+        if timeout.is_zero() {
+            return Err(ProviderError::InvalidConfiguration);
+        }
         let mut base = Url::parse(base_url).map_err(|_| ProviderError::InvalidConfiguration)?;
         let host = base.host_str().ok_or(ProviderError::InvalidConfiguration)?;
         let is_loopback = host.eq_ignore_ascii_case("localhost")
             || IpAddr::from_str(host).is_ok_and(|address| address.is_loopback());
-        if !is_loopback || (base.scheme() != "http" && base.scheme() != "https")
-            || !base.username().is_empty() || base.password().is_some()
-            || base.query().is_some() || base.fragment().is_some()
+        if !is_loopback
+            || (base.scheme() != "http" && base.scheme() != "https")
+            || !base.username().is_empty()
+            || base.password().is_some()
+            || base.query().is_some()
+            || base.fragment().is_some()
         {
             return Err(ProviderError::InvalidConfiguration);
         }
         base.set_path("/");
-        let endpoint = base.join("v1/chat/completions")
+        let endpoint = base
+            .join("v1/chat/completions")
             .map_err(|_| ProviderError::InvalidConfiguration)?;
         let client = reqwest::Client::builder()
             .timeout(timeout)
@@ -187,7 +197,9 @@ impl LlamaCppProvider {
 }
 
 impl ModelProvider for LlamaCppProvider {
-    fn provider_id(&self) -> &'static str { "llama-cpp-local" }
+    fn provider_id(&self) -> &'static str {
+        "llama-cpp-local"
+    }
 
     fn complete<'a>(
         &'a self,
@@ -215,7 +227,9 @@ impl ModelProvider for LlamaCppProvider {
                     }
                 }
             });
-            let response = self.client.post(self.endpoint.clone())
+            let response = self
+                .client
+                .post(self.endpoint.clone())
                 .header(CONTENT_TYPE, "application/json")
                 .json(&body)
                 .send()
@@ -235,14 +249,19 @@ async fn checked_json(
     if !status.is_success() {
         return Err(ProviderError::HttpStatus(status.as_u16()));
     }
-    if response.content_length().is_some_and(|length| length > max_response_bytes as u64) {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_response_bytes as u64)
+    {
         return Err(ProviderError::ResponseTooLarge);
     }
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::with_capacity(8 * 1024);
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| ProviderError::Transport)?;
-        if bytes.len().checked_add(chunk.len())
+        if bytes
+            .len()
+            .checked_add(chunk.len())
             .is_none_or(|length| length > max_response_bytes)
         {
             return Err(ProviderError::ResponseTooLarge);
@@ -251,7 +270,6 @@ async fn checked_json(
     }
     serde_json::from_slice(&bytes).map_err(|_| ProviderError::InvalidResponse)
 }
-
 
 fn gemini_interaction_body(request: &ProviderRequest) -> Value {
     json!({
@@ -289,10 +307,14 @@ fn gemini_compatible_schema(mut schema: Value) -> Value {
                 object.remove("minItems");
                 object.remove("maxLength");
                 object.remove("minLength");
-                for child in object.values_mut() { normalize(child); }
+                for child in object.values_mut() {
+                    normalize(child);
+                }
             }
             Value::Array(items) => {
-                for child in items { normalize(child); }
+                for child in items {
+                    normalize(child);
+                }
             }
             _ => {}
         }
@@ -302,7 +324,9 @@ fn gemini_compatible_schema(mut schema: Value) -> Value {
 }
 
 fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, ProviderError> {
-    let status = value.get("status").and_then(Value::as_str)
+    let status = value
+        .get("status")
+        .and_then(Value::as_str)
         .ok_or(ProviderError::InvalidResponse)?;
     let empty_steps = Vec::new();
     let steps: &[Value] = match value.get("steps") {
@@ -329,7 +353,9 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
                     let part_type = part.get("type").and_then(Value::as_str).unwrap_or_default();
                     if part_type == "text" {
                         if let Some(text) = part.get("text").and_then(Value::as_str) {
-                            if !content.is_empty() { content.push('\n'); }
+                            if !content.is_empty() {
+                                content.push('\n');
+                            }
                             content.push_str(text);
                         } else {
                             unsupported_content_returned = true;
@@ -342,10 +368,18 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
             "thought" => {}
             // Any tool call or tool result is blocked, including built-in
             // tools. The adapter never executes returned calls/results.
-            "function_call" | "function_result" | "code_execution_call"
-            | "google_search_call" | "google_maps_call" | "url_context_call"
-            | "tool_search_call" | "remote_mcp_call" | "computer_use_call"
-            | "processing_call" | "processing_result" | "mcp_tool_call"
+            "function_call"
+            | "function_result"
+            | "code_execution_call"
+            | "google_search_call"
+            | "google_maps_call"
+            | "url_context_call"
+            | "tool_search_call"
+            | "remote_mcp_call"
+            | "computer_use_call"
+            | "processing_call"
+            | "processing_result"
+            | "mcp_tool_call"
             | "mcp_tool_result" => tool_calls_returned = true,
             _ => unsupported_content_returned = true,
         }
@@ -354,49 +388,82 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
     // The coordinator decides whether a status is acceptable, after recording
     // this provider-reported usage and provenance.
     let usage = value.get("usage").ok_or(ProviderError::InvalidResponse)?;
-    let input_tokens = usage.get("total_input_tokens").and_then(Value::as_u64)
+    let input_tokens = usage
+        .get("total_input_tokens")
+        .and_then(Value::as_u64)
         .ok_or(ProviderError::InvalidResponse)?;
-    let output_tokens = usage.get("total_output_tokens").and_then(Value::as_u64)
+    let output_tokens = usage
+        .get("total_output_tokens")
+        .and_then(Value::as_u64)
         .ok_or(ProviderError::InvalidResponse)?;
     Ok(ProviderResponse {
         content,
-        usage: ProviderUsage { input_tokens, output_tokens },
+        usage: ProviderUsage {
+            input_tokens,
+            output_tokens,
+        },
         provider_status: status.to_owned(),
-        finish_reason: value.get("finish_reason").and_then(Value::as_str).map(str::to_owned),
+        finish_reason: value
+            .get("finish_reason")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         tool_calls_returned,
         unsupported_content_returned,
-        provider_reported_model_id: value.get("model").and_then(Value::as_str).map(str::to_owned),
+        provider_reported_model_id: value
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     })
 }
 
 fn parse_chat_completion_response(value: Value) -> Result<ProviderResponse, ProviderError> {
-    let choice = value.get("choices")
+    let choice = value
+        .get("choices")
         .and_then(Value::as_array)
         .and_then(|choices| choices.first())
         .ok_or(ProviderError::InvalidResponse)?;
-    let message = choice.get("message").ok_or(ProviderError::InvalidResponse)?;
+    let message = choice
+        .get("message")
+        .ok_or(ProviderError::InvalidResponse)?;
     let reported_finish_reason = choice.get("finish_reason").and_then(Value::as_str);
-    let tool_calls_returned = message.get("tool_calls").and_then(Value::as_array)
+    let tool_calls_returned = message
+        .get("tool_calls")
+        .and_then(Value::as_array)
         .is_some_and(|calls| !calls.is_empty())
-        || message.get("function_call").is_some_and(|call| !call.is_null())
+        || message
+            .get("function_call")
+            .is_some_and(|call| !call.is_null())
         || matches!(reported_finish_reason, Some("tool_calls" | "function_call"));
-    let content = message.get("content").and_then(Value::as_str).unwrap_or_default();
+    let content = message
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if !tool_calls_returned && content.is_empty() {
         return Err(ProviderError::InvalidResponse);
     }
     let usage = value.get("usage").ok_or(ProviderError::InvalidResponse)?;
-    let input_tokens = usage.get("prompt_tokens").and_then(Value::as_u64)
+    let input_tokens = usage
+        .get("prompt_tokens")
+        .and_then(Value::as_u64)
         .ok_or(ProviderError::InvalidResponse)?;
-    let output_tokens = usage.get("completion_tokens").and_then(Value::as_u64)
+    let output_tokens = usage
+        .get("completion_tokens")
+        .and_then(Value::as_u64)
         .ok_or(ProviderError::InvalidResponse)?;
     Ok(ProviderResponse {
         content: content.to_owned(),
-        usage: ProviderUsage { input_tokens, output_tokens },
+        usage: ProviderUsage {
+            input_tokens,
+            output_tokens,
+        },
         provider_status: "completed".to_owned(),
         finish_reason: reported_finish_reason.map(str::to_owned),
         tool_calls_returned,
         unsupported_content_returned: false,
-        provider_reported_model_id: value.get("model").and_then(Value::as_str).map(str::to_owned),
+        provider_reported_model_id: value
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     })
 }
 
@@ -412,8 +479,7 @@ fn valid_model_id(value: &str) -> bool {
 mod tests {
     use super::{
         GeminiProvider, LlamaCppProvider, ModelProvider, ProviderError, ProviderRequest,
-        gemini_interaction_body, parse_chat_completion_response,
-        parse_gemini_interaction_response,
+        gemini_interaction_body, parse_chat_completion_response, parse_gemini_interaction_response,
     };
     use serde_json::json;
     use std::time::Duration;
@@ -426,22 +492,26 @@ mod tests {
         assert!(LlamaCppProvider::new("http://127.0.0.1:8080", Duration::from_secs(1)).is_ok());
         assert!(LlamaCppProvider::new("http://localhost:8080", Duration::from_secs(1)).is_ok());
         assert!(LlamaCppProvider::new("https://example.com", Duration::from_secs(1)).is_err());
-        assert!(LlamaCppProvider::new("http://user:pass@127.0.0.1:8080", Duration::from_secs(1)).is_err());
+        assert!(
+            LlamaCppProvider::new("http://user:pass@127.0.0.1:8080", Duration::from_secs(1))
+                .is_err()
+        );
     }
-
 
     #[test]
     fn gemini_schema_uses_supported_enum_constraints_and_keeps_local_strict_validation() {
         let schema = super::gemini_compatible_schema(crate::response_json_schema());
         assert!(schema["properties"]["schema_version"]["enum"].is_array());
-        assert!(schema["properties"]["evidence"]["items"].get("additionalProperties").is_none());
+        assert!(
+            schema["properties"]["evidence"]["items"]
+                .get("additionalProperties")
+                .is_none()
+        );
         assert!(schema["properties"]["evidence"].get("maxItems").is_none());
         assert!(schema["properties"]["thesis"].get("maxLength").is_none());
         assert!(crate::response_json_schema()["properties"]["evidence"]["maxItems"].is_some());
         assert!(crate::response_json_schema()["additionalProperties"].is_boolean());
     }
-
-
 
     #[test]
     fn gemini_request_is_stateless_and_declares_no_tools() {
@@ -470,8 +540,6 @@ mod tests {
         assert!(debug.contains("[REDACTED]"));
     }
 
-
-
     fn provider_request(model_id: &str) -> ProviderRequest {
         ProviderRequest {
             model_id: model_id.to_owned(),
@@ -485,10 +553,10 @@ mod tests {
     #[tokio::test]
     async fn gemini_http_contract_sends_stateless_schema_and_header_key() {
         let server = MockServer::start().await;
-        let mut provider = GeminiProvider::new("test-gemini-key", Duration::from_secs(3))
-            .expect("provider");
-        provider.endpoint = Url::parse(&format!("{}/v1beta/interactions", server.uri()))
-            .expect("mock endpoint");
+        let mut provider =
+            GeminiProvider::new("test-gemini-key", Duration::from_secs(3)).expect("provider");
+        provider.endpoint =
+            Url::parse(&format!("{}/v1beta/interactions", server.uri())).expect("mock endpoint");
         let request = provider_request("gemini-flash-latest");
         let expected_body = gemini_interaction_body(&request);
         Mock::given(method("POST"))
@@ -517,7 +585,10 @@ mod tests {
         assert!(!expected_body["store"].as_bool().unwrap_or(true));
         assert_eq!(expected_body["generation_config"]["tool_choice"], "none");
         assert!(expected_body.get("tools").is_none());
-        assert_eq!(expected_body["response_format"]["mime_type"], "application/json");
+        assert_eq!(
+            expected_body["response_format"]["mime_type"],
+            "application/json"
+        );
         server.verify().await;
     }
 
@@ -561,22 +632,31 @@ mod tests {
             .mount(&server)
             .await;
 
-        let response = provider.complete(request).await.expect("llama.cpp completion");
+        let response = provider
+            .complete(request)
+            .await
+            .expect("llama.cpp completion");
         assert_eq!(response.provider_status, "completed");
         assert_eq!(response.usage.input_tokens, 80);
-        assert_eq!(response.provider_reported_model_id.as_deref(), Some("local-model"));
-        assert!(expected_body["response_format"]["json_schema"]["strict"]
-            .as_bool().is_some_and(|value| value));
+        assert_eq!(
+            response.provider_reported_model_id.as_deref(),
+            Some("local-model")
+        );
+        assert!(
+            expected_body["response_format"]["json_schema"]["strict"]
+                .as_bool()
+                .is_some_and(|value| value)
+        );
         server.verify().await;
     }
 
     #[tokio::test]
     async fn gemini_provider_rejects_http_errors_oversized_bodies_and_redirects() {
         let server = MockServer::start().await;
-        let mut provider = GeminiProvider::new("test-key", Duration::from_secs(3))
-            .expect("provider");
-        provider.endpoint = Url::parse(&format!("{}/v1beta/interactions", server.uri()))
-            .expect("mock endpoint");
+        let mut provider =
+            GeminiProvider::new("test-key", Duration::from_secs(3)).expect("provider");
+        provider.endpoint =
+            Url::parse(&format!("{}/v1beta/interactions", server.uri())).expect("mock endpoint");
         let request = provider_request("gemini-flash-latest");
 
         Mock::given(method("POST"))
@@ -685,7 +765,10 @@ mod tests {
         let parsed = parse_gemini_interaction_response(gemini).expect("Gemini response");
         assert_eq!(parsed.usage.input_tokens, 100);
         assert_eq!(parsed.usage.output_tokens, 20);
-        assert_eq!(parsed.provider_reported_model_id.as_deref(), Some("gemini-flash-latest"));
+        assert_eq!(
+            parsed.provider_reported_model_id.as_deref(),
+            Some("gemini-flash-latest")
+        );
         assert_eq!(parsed.provider_status, "completed");
 
         let gemini_tool_call = json!({
@@ -765,7 +848,6 @@ mod tests {
         let parsed_non_text = parse_gemini_interaction_response(gemini_non_text_output)
             .expect("non-text research output is retained as a protocol anomaly");
         assert!(parsed_non_text.unsupported_content_returned);
-
 
         let llama = json!({
             "choices": [{

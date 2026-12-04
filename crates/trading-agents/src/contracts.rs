@@ -129,7 +129,10 @@ impl ResearchInput {
     }
 
     pub fn evidence_ids(&self) -> BTreeSet<&str> {
-        self.evidence.iter().map(|item| item.evidence_id.as_str()).collect()
+        self.evidence
+            .iter()
+            .map(|item| item.evidence_id.as_str())
+            .collect()
     }
 }
 
@@ -325,23 +328,35 @@ pub(crate) fn parse_analysis(
     expected_horizon_minutes: u32,
     allowed_evidence: &BTreeSet<&str>,
 ) -> Result<AgentAnalysis, ParseError> {
-    if raw.chars().count() > 16_384 { return Err(ParseError::InvalidJson); }
+    if raw.chars().count() > 16_384 {
+        return Err(ParseError::InvalidJson);
+    }
     let value: Value = serde_json::from_str(raw).map_err(|_| ParseError::InvalidJson)?;
     let object = value.as_object().ok_or(ParseError::InvalidSchema)?;
     validate_keys(object)?;
     let schema_version = required_string(object, "schema_version", 64)?;
-    if schema_version != AGENT_SCHEMA_VERSION { return Err(ParseError::InvalidSchema); }
-    let returned_role = parse_role(required_string(object, "role", 64)?)
-        .ok_or(ParseError::InvalidSchema)?;
-    if returned_role != role { return Err(ParseError::InvalidSchema); }
+    if schema_version != AGENT_SCHEMA_VERSION {
+        return Err(ParseError::InvalidSchema);
+    }
+    let returned_role =
+        parse_role(required_string(object, "role", 64)?).ok_or(ParseError::InvalidSchema)?;
+    if returned_role != role {
+        return Err(ParseError::InvalidSchema);
+    }
     let returned_snapshot = required_string(object, "snapshot_id", 128)?;
-    if returned_snapshot != snapshot_id { return Err(ParseError::SnapshotMismatch); }
+    if returned_snapshot != snapshot_id {
+        return Err(ParseError::SnapshotMismatch);
+    }
     let stance = AgentStance::parse(required_string(object, "stance", 32)?)
         .ok_or(ParseError::InvalidSchema)?;
     let confidence = required_u64(object, "confidence_bps")?;
-    if confidence > 10_000 { return Err(ParseError::InvalidSchema); }
+    if confidence > 10_000 {
+        return Err(ParseError::InvalidSchema);
+    }
     let horizon = required_u64(object, "horizon_minutes")?;
-    if horizon == 0 || horizon > 10_080 { return Err(ParseError::InvalidSchema); }
+    if horizon == 0 || horizon > 10_080 {
+        return Err(ParseError::InvalidSchema);
+    }
     if horizon != u64::from(expected_horizon_minutes) {
         return Err(ParseError::HorizonMismatch);
     }
@@ -352,7 +367,9 @@ pub(crate) fn parse_analysis(
     for item in evidence_values {
         let entry = item.as_object().ok_or(ParseError::InvalidSchema)?;
         if entry.len() != 2
-            || entry.keys().any(|key| key != "evidence_id" && key != "rationale")
+            || entry
+                .keys()
+                .any(|key| key != "evidence_id" && key != "rationale")
         {
             return Err(ParseError::InvalidSchema);
         }
@@ -361,12 +378,14 @@ pub(crate) fn parse_analysis(
             return Err(ParseError::EvidenceReferenceRejected);
         }
         let rationale = required_string(entry, "rationale", 512)?;
-        evidence.push(EvidenceReference { evidence_id, rationale });
+        evidence.push(EvidenceReference {
+            evidence_id,
+            rationale,
+        });
     }
     let risks = parse_string_array(object, "risks", MAX_RISK_FLAGS, 512)?;
-    let missing_information = parse_string_array(
-        object, "missing_information", MAX_MISSING_INFORMATION, 512,
-    )?;
+    let missing_information =
+        parse_string_array(object, "missing_information", MAX_MISSING_INFORMATION, 512)?;
 
     Ok(AgentAnalysis {
         schema_version,
@@ -393,8 +412,16 @@ pub(crate) enum ParseError {
 
 fn validate_keys(object: &Map<String, Value>) -> Result<(), ParseError> {
     const REQUIRED: [&str; 10] = [
-        "schema_version", "role", "snapshot_id", "stance", "confidence_bps",
-        "horizon_minutes", "thesis", "evidence", "risks", "missing_information",
+        "schema_version",
+        "role",
+        "snapshot_id",
+        "stance",
+        "confidence_bps",
+        "horizon_minutes",
+        "thesis",
+        "evidence",
+        "risks",
+        "missing_information",
     ];
     if object.len() != REQUIRED.len() || REQUIRED.iter().any(|key| !object.contains_key(*key)) {
         return Err(ParseError::InvalidSchema);
@@ -407,8 +434,12 @@ fn required_string(
     key: &str,
     max_chars: usize,
 ) -> Result<String, ParseError> {
-    let value = object.get(key).and_then(Value::as_str).ok_or(ParseError::InvalidSchema)?;
-    if value.trim().is_empty() || value.chars().count() > max_chars
+    let value = object
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or(ParseError::InvalidSchema)?;
+    if value.trim().is_empty()
+        || value.chars().count() > max_chars
         || value.chars().any(char::is_control)
     {
         return Err(ParseError::InvalidSchema);
@@ -417,7 +448,10 @@ fn required_string(
 }
 
 fn required_u64(object: &Map<String, Value>, key: &str) -> Result<u64, ParseError> {
-    object.get(key).and_then(Value::as_u64).ok_or(ParseError::InvalidSchema)
+    object
+        .get(key)
+        .and_then(Value::as_u64)
+        .ok_or(ParseError::InvalidSchema)
 }
 
 fn required_array<'a>(
@@ -425,8 +459,13 @@ fn required_array<'a>(
     key: &str,
     max_items: usize,
 ) -> Result<&'a Vec<Value>, ParseError> {
-    let values = object.get(key).and_then(Value::as_array).ok_or(ParseError::InvalidSchema)?;
-    if values.len() > max_items { return Err(ParseError::InvalidSchema); }
+    let values = object
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or(ParseError::InvalidSchema)?;
+    if values.len() > max_items {
+        return Err(ParseError::InvalidSchema);
+    }
     Ok(values)
 }
 
@@ -436,15 +475,19 @@ fn parse_string_array(
     max_items: usize,
     max_chars: usize,
 ) -> Result<Vec<String>, ParseError> {
-    required_array(object, key, max_items)?.iter().map(|value| {
-        let text = value.as_str().ok_or(ParseError::InvalidSchema)?;
-        if text.trim().is_empty() || text.chars().count() > max_chars
-            || text.chars().any(char::is_control)
-        {
-            return Err(ParseError::InvalidSchema);
-        }
-        Ok(text.to_owned())
-    }).collect()
+    required_array(object, key, max_items)?
+        .iter()
+        .map(|value| {
+            let text = value.as_str().ok_or(ParseError::InvalidSchema)?;
+            if text.trim().is_empty()
+                || text.chars().count() > max_chars
+                || text.chars().any(char::is_control)
+            {
+                return Err(ParseError::InvalidSchema);
+            }
+            Ok(text.to_owned())
+        })
+        .collect()
 }
 
 pub fn parse_agent_analysis(
@@ -454,15 +497,24 @@ pub fn parse_agent_analysis(
     expected_horizon_minutes: u32,
     allowed_evidence_ids: &[String],
 ) -> Result<AgentAnalysis, AgentOutputError> {
-    let allowed = allowed_evidence_ids.iter().map(String::as_str).collect::<BTreeSet<_>>();
-    parse_analysis(raw, expected_role, expected_snapshot_id, expected_horizon_minutes, &allowed)
-        .map_err(|error| match error {
-            ParseError::InvalidJson => AgentOutputError::InvalidJson,
-            ParseError::InvalidSchema => AgentOutputError::InvalidSchema,
-            ParseError::SnapshotMismatch => AgentOutputError::SnapshotMismatch,
-            ParseError::EvidenceReferenceRejected => AgentOutputError::EvidenceReferenceRejected,
-            ParseError::HorizonMismatch => AgentOutputError::HorizonMismatch,
-        })
+    let allowed = allowed_evidence_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    parse_analysis(
+        raw,
+        expected_role,
+        expected_snapshot_id,
+        expected_horizon_minutes,
+        &allowed,
+    )
+    .map_err(|error| match error {
+        ParseError::InvalidJson => AgentOutputError::InvalidJson,
+        ParseError::InvalidSchema => AgentOutputError::InvalidSchema,
+        ParseError::SnapshotMismatch => AgentOutputError::SnapshotMismatch,
+        ParseError::EvidenceReferenceRejected => AgentOutputError::EvidenceReferenceRejected,
+        ParseError::HorizonMismatch => AgentOutputError::HorizonMismatch,
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -475,7 +527,9 @@ pub enum AgentOutputError {
 }
 
 fn parse_role(value: &str) -> Option<SpecialistRole> {
-    SpecialistRole::ALL.into_iter().find(|role| role.as_str() == value)
+    SpecialistRole::ALL
+        .into_iter()
+        .find(|role| role.as_str() == value)
 }
 
 pub fn response_json_schema() -> Value {
@@ -524,8 +578,8 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::{
-        AGENT_SCHEMA_VERSION, AgentStance, EvidenceItem, ParseError, ResearchInput,
-        SpecialistRole, parse_analysis,
+        AGENT_SCHEMA_VERSION, AgentStance, EvidenceItem, ParseError, ResearchInput, SpecialistRole,
+        parse_analysis,
     };
     use trading_domain::{InstrumentId, Venue};
 
@@ -555,8 +609,13 @@ mod tests {
     fn accepts_only_typed_snapshot_linked_evidence() {
         let allowed = input().evidence_ids();
         let report = parse_analysis(
-            &valid_json(), SpecialistRole::Technical, "snap-001", 60, &allowed,
-        ).expect("valid report");
+            &valid_json(),
+            SpecialistRole::Technical,
+            "snap-001",
+            60,
+            &allowed,
+        )
+        .expect("valid report");
         assert_eq!(report.stance, AgentStance::Bullish);
         assert_eq!(report.confidence_bps, 7_500);
         assert_eq!(report.evidence.len(), 1);
@@ -569,14 +628,33 @@ mod tests {
             r#""missing_information":[]}"#,
             r#""missing_information":[],"approve_order":true}"#,
         );
-        assert!(parse_analysis(&extra, SpecialistRole::Technical, "snap-001", 60, &allowed).is_err());
+        assert!(
+            parse_analysis(&extra, SpecialistRole::Technical, "snap-001", 60, &allowed).is_err()
+        );
 
-        let confidence = valid_json().replace(r#""confidence_bps":7500"#, r#""confidence_bps":10001"#);
-        assert!(parse_analysis(&confidence, SpecialistRole::Technical, "snap-001", 60, &allowed).is_err());
+        let confidence =
+            valid_json().replace(r#""confidence_bps":7500"#, r#""confidence_bps":10001"#);
+        assert!(
+            parse_analysis(
+                &confidence,
+                SpecialistRole::Technical,
+                "snap-001",
+                60,
+                &allowed
+            )
+            .is_err()
+        );
 
-        assert!(parse_analysis(
-            &valid_json(), SpecialistRole::Technical, "snap-other", 60, &allowed,
-        ).is_err());
+        assert!(
+            parse_analysis(
+                &valid_json(),
+                SpecialistRole::Technical,
+                "snap-other",
+                60,
+                &allowed,
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -598,12 +676,17 @@ mod tests {
         assert_eq!(invalid.validate(), Err(super::InputError::NoEvidence));
     }
 
-
     #[test]
     fn rejects_response_with_a_different_forecast_horizon() {
         let allowed = input().evidence_ids();
         assert_eq!(
-            parse_analysis(&valid_json(), SpecialistRole::Technical, "snap-001", 15, &allowed),
+            parse_analysis(
+                &valid_json(),
+                SpecialistRole::Technical,
+                "snap-001",
+                15,
+                &allowed
+            ),
             Err(ParseError::HorizonMismatch),
         );
     }

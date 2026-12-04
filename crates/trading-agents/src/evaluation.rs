@@ -5,8 +5,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::contracts::{
-    AgentSpec, AgentStance, ResearchInput, ResearchSession, SpecialistRole,
-    valid_identifier,
+    AgentSpec, AgentStance, ResearchInput, ResearchSession, SpecialistRole, valid_identifier,
 };
 use crate::coordinator::{CoordinatorError, ResearchCoordinator};
 use crate::providers::{ModelProvider, ProviderUsage};
@@ -46,7 +45,8 @@ impl FrozenResearchSet {
         cases: Vec<LabeledResearchCase>,
     ) -> Result<Self, EvaluationError> {
         let dataset_id = dataset_id.into();
-        if !valid_identifier(&dataset_id, 48) || cases.is_empty()
+        if !valid_identifier(&dataset_id, 48)
+            || cases.is_empty()
             || cases.len() > MAX_FROZEN_RESEARCH_CASES
         {
             return Err(EvaluationError::InvalidDataset);
@@ -54,7 +54,9 @@ impl FrozenResearchSet {
         let mut snapshot_ids = BTreeSet::new();
         let mut previous_time = None;
         for case in &cases {
-            case.input.validate().map_err(|_| EvaluationError::InvalidDataset)?;
+            case.input
+                .validate()
+                .map_err(|_| EvaluationError::InvalidDataset)?;
             if !snapshot_ids.insert(case.input.snapshot_id.as_str()) {
                 return Err(EvaluationError::InvalidDataset);
             }
@@ -80,21 +82,35 @@ impl FrozenResearchSet {
         Ok(Self { manifest, cases })
     }
 
-    pub fn manifest(&self) -> &FrozenResearchManifest { &self.manifest }
-    pub fn cases(&self) -> &[LabeledResearchCase] { &self.cases }
+    pub fn manifest(&self) -> &FrozenResearchManifest {
+        &self.manifest
+    }
+    pub fn cases(&self) -> &[LabeledResearchCase] {
+        &self.cases
+    }
 
     pub fn verify_integrity(&self) -> Result<(), EvaluationError> {
         if self.manifest.schema_version != "frozen-research-v1"
             || self.manifest.case_count != self.cases.len()
-            || self.cases.first().map(|case| case.input.snapshot_id.as_str())
+            || self
+                .cases
+                .first()
+                .map(|case| case.input.snapshot_id.as_str())
                 != Some(self.manifest.first_snapshot_id.as_str())
-            || self.cases.last().map(|case| case.input.snapshot_id.as_str())
+            || self
+                .cases
+                .last()
+                .map(|case| case.input.snapshot_id.as_str())
                 != Some(self.manifest.last_snapshot_id.as_str())
         {
             return Err(EvaluationError::IntegrityMismatch);
         }
         let actual = calculate_research_hash(&self.manifest.dataset_id, &self.cases)?;
-        if actual == self.manifest.sha256 { Ok(()) } else { Err(EvaluationError::IntegrityMismatch) }
+        if actual == self.manifest.sha256 {
+            Ok(())
+        } else {
+            Err(EvaluationError::IntegrityMismatch)
+        }
     }
 }
 
@@ -165,7 +181,9 @@ pub enum EvaluationError {
 }
 
 impl From<CoordinatorError> for EvaluationError {
-    fn from(value: CoordinatorError) -> Self { Self::Coordinator(value) }
+    fn from(value: CoordinatorError) -> Self {
+        Self::Coordinator(value)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -221,9 +239,12 @@ pub async fn evaluate_frozen_research_set(
     config: EvaluationConfig,
 ) -> Result<ResearchEvaluation, EvaluationError> {
     dataset.verify_integrity()?;
-    if config.directional_threshold_bps == 0 || config.max_cases == 0
-        || config.max_total_input_tokens == 0 || config.max_total_output_tokens == 0
-        || config.max_total_cost_micro_usd == 0 || specs.is_empty()
+    if config.directional_threshold_bps == 0
+        || config.max_cases == 0
+        || config.max_total_input_tokens == 0
+        || config.max_total_output_tokens == 0
+        || config.max_total_cost_micro_usd == 0
+        || specs.is_empty()
         || dataset.cases.len() > config.max_cases
     {
         return Err(EvaluationError::InvalidConfiguration);
@@ -234,8 +255,11 @@ pub async fn evaluate_frozen_research_set(
     let mut evaluation_hash = Sha256::new();
     evaluation_hash.update(dataset.manifest.sha256.as_bytes());
     evaluation_hash.update(config.directional_threshold_bps.to_be_bytes());
-    evaluation_hash.update(u64::try_from(config.max_cases)
-        .map_err(|_| EvaluationError::InvalidConfiguration)?.to_be_bytes());
+    evaluation_hash.update(
+        u64::try_from(config.max_cases)
+            .map_err(|_| EvaluationError::InvalidConfiguration)?
+            .to_be_bytes(),
+    );
     evaluation_hash.update(config.max_total_input_tokens.to_be_bytes());
     evaluation_hash.update(config.max_total_output_tokens.to_be_bytes());
     evaluation_hash.update(config.max_total_cost_micro_usd.to_be_bytes());
@@ -273,24 +297,27 @@ pub async fn evaluate_frozen_research_set(
     // Deliberately process cases sequentially. Each case has bounded specialist
     // concurrency inside ResearchCoordinator; no unbounded task fan-out occurs.
     for case in &dataset.cases {
-        let run_id = evaluation_case_run_id(
-            &dataset.manifest.dataset_id, &case.input.snapshot_id,
-        );
-        let session = coordinator.run(
-            run_id,
-            case.input.observed_at_ms,
-            case.input.clone(),
-            specs.clone(),
-        ).await?;
-        total_input = total_input.checked_add(session.input_tokens)
+        let run_id = evaluation_case_run_id(&dataset.manifest.dataset_id, &case.input.snapshot_id);
+        let session = coordinator
+            .run(
+                run_id,
+                case.input.observed_at_ms,
+                case.input.clone(),
+                specs.clone(),
+            )
+            .await?;
+        total_input = total_input
+            .checked_add(session.input_tokens)
             .ok_or(EvaluationError::BudgetExceeded)?;
-        total_output = total_output.checked_add(session.output_tokens)
+        total_output = total_output
+            .checked_add(session.output_tokens)
             .ok_or(EvaluationError::BudgetExceeded)?;
-        total_cost = total_cost.checked_add(session.estimated_cost_micro_usd)
+        total_cost = total_cost
+            .checked_add(session.estimated_cost_micro_usd)
             .ok_or(EvaluationError::BudgetExceeded)?;
-        unknown_cost_attempts = unknown_cost_attempts.checked_add(
-            u32::from(session.unknown_cost_attempts)
-        ).ok_or(EvaluationError::BudgetExceeded)?;
+        unknown_cost_attempts = unknown_cost_attempts
+            .checked_add(u32::from(session.unknown_cost_attempts))
+            .ok_or(EvaluationError::BudgetExceeded)?;
         budget_exceeded |= session.budget_exceeded;
         sessions.push(session);
 
@@ -334,7 +361,6 @@ pub async fn evaluate_frozen_research_set(
     })
 }
 
-
 fn evaluation_case_run_id(dataset_id: &str, snapshot_id: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(dataset_id.as_bytes());
@@ -360,25 +386,38 @@ fn reserve_evaluation_budget(
     let mut per_case_output = 0_u64;
     let mut per_case_cost = 0_u64;
     for (spec, _) in specs {
-        if !seen_roles.insert(spec.role) || spec.max_input_tokens == 0 || spec.max_output_tokens == 0 {
+        if !seen_roles.insert(spec.role)
+            || spec.max_input_tokens == 0
+            || spec.max_output_tokens == 0
+        {
             return Err(EvaluationError::InvalidConfiguration);
         }
-        per_case_input = per_case_input.checked_add(u64::from(spec.max_input_tokens))
+        per_case_input = per_case_input
+            .checked_add(u64::from(spec.max_input_tokens))
             .ok_or(EvaluationError::BudgetExceeded)?;
-        per_case_output = per_case_output.checked_add(u64::from(spec.max_output_tokens))
+        per_case_output = per_case_output
+            .checked_add(u64::from(spec.max_output_tokens))
             .ok_or(EvaluationError::BudgetExceeded)?;
-        let cost = spec.pricing.cost_micro_usd(ProviderUsage {
-            input_tokens: u64::from(spec.max_input_tokens),
-            output_tokens: u64::from(spec.max_output_tokens),
-        }).ok_or(EvaluationError::BudgetExceeded)?;
-        per_case_cost = per_case_cost.checked_add(cost).ok_or(EvaluationError::BudgetExceeded)?;
+        let cost = spec
+            .pricing
+            .cost_micro_usd(ProviderUsage {
+                input_tokens: u64::from(spec.max_input_tokens),
+                output_tokens: u64::from(spec.max_output_tokens),
+            })
+            .ok_or(EvaluationError::BudgetExceeded)?;
+        per_case_cost = per_case_cost
+            .checked_add(cost)
+            .ok_or(EvaluationError::BudgetExceeded)?;
     }
     let multiplier = u64::try_from(cases.len()).map_err(|_| EvaluationError::BudgetExceeded)?;
-    let reserved_input = per_case_input.checked_mul(multiplier)
+    let reserved_input = per_case_input
+        .checked_mul(multiplier)
         .ok_or(EvaluationError::BudgetExceeded)?;
-    let reserved_output = per_case_output.checked_mul(multiplier)
+    let reserved_output = per_case_output
+        .checked_mul(multiplier)
         .ok_or(EvaluationError::BudgetExceeded)?;
-    let reserved_cost = per_case_cost.checked_mul(multiplier)
+    let reserved_cost = per_case_cost
+        .checked_mul(multiplier)
         .ok_or(EvaluationError::BudgetExceeded)?;
     if reserved_input > config.max_total_input_tokens
         || reserved_output > config.max_total_output_tokens
@@ -409,10 +448,14 @@ fn score_sessions(
         };
         let actual_index = stance_index(actual);
         for spec in specs {
-            let accumulator = accumulators.get_mut(&spec.0.role)
+            let accumulator = accumulators
+                .get_mut(&spec.0.role)
                 .ok_or(EvaluationError::InvalidConfiguration)?;
             accumulator.samples = accumulator.samples.saturating_add(1);
-            let outcome = session.outcomes.iter().find(|outcome| outcome.role == spec.0.role);
+            let outcome = session
+                .outcomes
+                .iter()
+                .find(|outcome| outcome.role == spec.0.role);
             let Some(analysis) = outcome.and_then(|outcome| outcome.analysis.as_ref()) else {
                 accumulator.missing = accumulator.missing.saturating_add(1);
                 continue;
@@ -421,7 +464,8 @@ fn score_sessions(
             accumulator.confusion[actual_index][predicted_index] =
                 accumulator.confusion[actual_index][predicted_index].saturating_add(1);
             accumulator.predictions = accumulator.predictions.saturating_add(1);
-            accumulator.confidence_total = accumulator.confidence_total
+            accumulator.confidence_total = accumulator
+                .confidence_total
                 .saturating_add(u64::from(analysis.confidence_bps));
             if analysis.stance == actual {
                 accumulator.correct = accumulator.correct.saturating_add(1);
@@ -438,8 +482,7 @@ fn score_sessions(
         let mean_confidence_bps = if acc.predictions == 0 {
             0
         } else {
-            u16::try_from(acc.confidence_total / u64::from(acc.predictions))
-                .unwrap_or(u16::MAX)
+            u16::try_from(acc.confidence_total / u64::from(acc.predictions)).unwrap_or(u16::MAX)
         };
         let confidence_accuracy_gap_bps = mean_confidence_bps.abs_diff(accuracy_bps);
         scorecards.push(AgentScorecard {
@@ -460,7 +503,9 @@ fn score_sessions(
 }
 
 fn ratio_bps(numerator: u32, denominator: u32) -> u16 {
-    if denominator == 0 { return 0; }
+    if denominator == 0 {
+        return 0;
+    }
     let value = u64::from(numerator).saturating_mul(10_000) / u64::from(denominator);
     u16::try_from(value).unwrap_or(10_000)
 }
@@ -482,24 +527,40 @@ mod tests {
     use futures_util::future::BoxFuture;
     use serde_json::json;
 
+    use super::{
+        EvaluationConfig, FrozenResearchSet, LabeledResearchCase, evaluate_frozen_research_set,
+    };
     use crate::contracts::{
-        AgentSpec, EvidenceItem, ModelPricing, ResearchBudget, SpecialistRole, AGENT_SCHEMA_VERSION,
+        AGENT_SCHEMA_VERSION, AgentSpec, EvidenceItem, ModelPricing, ResearchBudget, SpecialistRole,
     };
     use crate::coordinator::ResearchCoordinator;
-    use crate::providers::{ModelProvider, ProviderError, ProviderRequest, ProviderResponse, ProviderUsage};
-    use super::{EvaluationConfig, FrozenResearchSet, LabeledResearchCase, evaluate_frozen_research_set};
+    use crate::providers::{
+        ModelProvider, ProviderError, ProviderRequest, ProviderResponse, ProviderUsage,
+    };
     use trading_domain::{InstrumentId, Venue};
 
     struct EvaluationProvider {
         seen_prompts: Arc<tokio::sync::Mutex<Vec<String>>>,
     }
     impl ModelProvider for EvaluationProvider {
-        fn provider_id(&self) -> &'static str { "evaluation-fixture" }
-        fn complete<'a>(&'a self, request: ProviderRequest) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+        fn provider_id(&self) -> &'static str {
+            "evaluation-fixture"
+        }
+        fn complete<'a>(
+            &'a self,
+            request: ProviderRequest,
+        ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
             Box::pin(async move {
-                self.seen_prompts.lock().await.push(request.user_prompt.clone());
-                let role = request.user_prompt.split("\"role\":\"").nth(1)
-                    .and_then(|value| value.split('"').next()).unwrap_or("technical");
+                self.seen_prompts
+                    .lock()
+                    .await
+                    .push(request.user_prompt.clone());
+                let role = request
+                    .user_prompt
+                    .split("\"role\":\"")
+                    .nth(1)
+                    .and_then(|value| value.split('"').next())
+                    .unwrap_or("technical");
                 let output = json!({
                     "schema_version": AGENT_SCHEMA_VERSION,
                     "role": role,
@@ -514,7 +575,10 @@ mod tests {
                 }).to_string();
                 Ok(ProviderResponse {
                     content: output,
-                    usage: ProviderUsage { input_tokens: 100, output_tokens: 40 },
+                    usage: ProviderUsage {
+                        input_tokens: 100,
+                        output_tokens: 40,
+                    },
                     provider_status: "completed".to_owned(),
                     finish_reason: Some("stop".to_owned()),
                     tool_calls_returned: false,
@@ -544,7 +608,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn case_run_id_is_bounded_and_snapshot_specific() {
         let first = super::evaluation_case_run_id(&"d".repeat(48), &"s".repeat(128));
@@ -565,8 +628,12 @@ mod tests {
         assert_eq!(a.manifest().sha256, b.manifest().sha256);
         let changed = FrozenResearchSet::freeze(
             "research-v1",
-            vec![make_case("case-1", 1_000, -200), make_case("case-2", 2_000, -200)],
-        ).expect("freeze");
+            vec![
+                make_case("case-1", 1_000, -200),
+                make_case("case-2", 2_000, -200),
+            ],
+        )
+        .expect("freeze");
         assert_ne!(a.manifest().sha256, changed.manifest().sha256);
         assert!(a.verify_integrity().is_ok());
     }
@@ -576,7 +643,8 @@ mod tests {
         let dataset = FrozenResearchSet::freeze(
             "evaluation-fixture",
             vec![make_case("eval-snapshot-1", 1_000, 250)],
-        ).expect("dataset");
+        )
+        .expect("dataset");
         let spec = AgentSpec {
             role: SpecialistRole::Technical,
             model_id: "fixture".to_owned(),
@@ -593,9 +661,12 @@ mod tests {
         let result = evaluate_frozen_research_set(
             &dataset,
             &coordinator,
-            vec![(spec, Arc::new(EvaluationProvider {
-                seen_prompts: Arc::clone(&seen_prompts),
-            }) as Arc<dyn ModelProvider>)],
+            vec![(
+                spec,
+                Arc::new(EvaluationProvider {
+                    seen_prompts: Arc::clone(&seen_prompts),
+                }) as Arc<dyn ModelProvider>,
+            )],
             EvaluationConfig {
                 max_cases: 1,
                 max_total_input_tokens: 8_000,
@@ -603,7 +674,9 @@ mod tests {
                 max_total_cost_micro_usd: 1_000,
                 ..EvaluationConfig::default()
             },
-        ).await.expect("evaluation");
+        )
+        .await
+        .expect("evaluation");
         assert!(result.complete);
         assert_eq!(result.scorecards[0].correct, 1);
         assert_eq!(result.scorecards[0].accuracy_bps, 10_000);
@@ -615,7 +688,13 @@ mod tests {
         assert_eq!(prompts.len(), 1);
         assert!(!prompts[0].contains("forward_return_bps"));
         assert!(!prompts[0].contains("250"));
-        assert!(!result.sessions[0].outcomes[0].analysis.as_ref()
-            .expect("analysis").thesis.contains("250"));
+        assert!(
+            !result.sessions[0].outcomes[0]
+                .analysis
+                .as_ref()
+                .expect("analysis")
+                .thesis
+                .contains("250")
+        );
     }
 }

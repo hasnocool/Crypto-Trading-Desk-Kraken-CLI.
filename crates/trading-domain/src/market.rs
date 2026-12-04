@@ -30,7 +30,12 @@ impl InstrumentId {
             return Err(InstrumentError::InvalidCode);
         }
 
-        Ok(Self { venue, symbol, base, quote })
+        Ok(Self {
+            venue,
+            symbol,
+            base,
+            quote,
+        })
     }
 
     pub const fn venue(&self) -> Venue {
@@ -140,8 +145,7 @@ mod tests {
     use crate::Decimal;
 
     fn instrument() -> InstrumentId {
-        InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD")
-            .expect("valid instrument")
+        InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD").expect("valid instrument")
     }
 
     #[test]
@@ -162,7 +166,10 @@ mod tests {
             base_volume_24h: None,
             quality: DataQuality::Valid,
         };
-        assert_eq!(snapshot.validate(), Err(MarketSnapshotError::InvalidTimestamp));
+        assert_eq!(
+            snapshot.validate(),
+            Err(MarketSnapshotError::InvalidTimestamp)
+        );
     }
 
     #[test]
