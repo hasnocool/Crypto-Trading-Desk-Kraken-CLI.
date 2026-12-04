@@ -152,7 +152,7 @@ impl Decimal {
     fn integer_sqrt(value: u128) -> u128 {
         if value < 2 { return value; }
         let mut current = value;
-        let mut next = current / 2 + 1;
+        let mut next = current / 2;
         while next < current {
             current = next;
             next = (current + value / current) / 2;
