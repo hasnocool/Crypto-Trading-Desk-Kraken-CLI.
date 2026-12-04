@@ -52,7 +52,7 @@ impl std::str::FromStr for OhlcInterval {
 pub struct AssetPair {
     pub pair_key: String,
     pub alt_name: Option<String>,
-    /// AssetPairs.wsname is the legacy WebSocket v1 display symbol, not the v2 symbol catalogue.
+    /// AssetPairs.wsname is Kraken's WebSocket symbol alias; the v2 instrument channel provides current pair reference data.
     pub websocket_name: Option<String>,
     pub base_asset: String,
     pub quote_asset: String,

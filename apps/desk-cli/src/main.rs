@@ -67,9 +67,9 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
                 .collect::<Vec<_>>();
             for pair in &online {
                 let rest_name = pair.alt_name.as_deref().unwrap_or(&pair.pair_key);
-                let legacy_ws_name = pair.websocket_name.as_deref().unwrap_or("n/a");
+                let ws_alias = pair.websocket_name.as_deref().unwrap_or("n/a");
                 println!(
-                    "REST {rest_name:12} legacy-ws-v1 {legacy_ws_name:12} {}",
+                    "REST {rest_name:12} ws-alias {ws_alias:12} {}",
                     pair.status.as_deref().unwrap_or("unknown")
                 );
             }
