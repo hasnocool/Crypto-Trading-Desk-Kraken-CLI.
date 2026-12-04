@@ -6,6 +6,7 @@
 use std::io::{Error, ErrorKind};
 use std::process::ExitCode;
 use std::str::FromStr;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue};
 use trading_domain::{ExecutionMode, InstrumentId, Venue};
@@ -204,7 +205,11 @@ async fn market_analyze(
     snapshot.validate()
         .map_err(|error| Error::new(ErrorKind::InvalidData, format!("invalid market snapshot: {error:?}")))?;
 
-    let now_ms = ticker.received_at_ms;
+    let now_ms = i64::try_from(
+        SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock is before Unix epoch"))?
+            .as_millis()
+    ).map_err(|_| Error::new(ErrorKind::InvalidData, "system clock timestamp overflow"))?;
     let mut config = StrategyConfig::default();
     config.bar_interval_ms = interval_seconds
         .checked_mul(1_000)
