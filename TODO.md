@@ -140,7 +140,18 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [ ] Add adversarial prompt-injection fixtures and validate all roles against untrusted evidence.
 - [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.
 - [ ] Review provider-reported model identity limitations; a Gemini model alias is not necessarily the resolved backend revision.
-- [ ] Keep agent tools, storage, UI, strategy mutation, risk approval and all order execution out of scope.
+- [ ] Keep agent tools, durable agent storage/UI, strategy mutation, risk approval and direct order execution out of scope; paper execution is a separate deterministic subsystem.
+
+## Milestone 5 — Local paper portfolio and risk engine
+
+- [x] Add local-only deterministic Decimal risk checks and a crate-private paper authorization capability.
+- [x] Add a schema-versioned event ledger and long-only simulated Spot orders/fills.
+- [x] Add bounded asynchronous JSONL persistence and a persistence-failing closed session wrapper.
+- [x] Add operator CLI controls for paper journal init/status/pause/resume/kill.
+- [ ] Run Rust format/check/test/Clippy and refresh Cargo.lock on a Rust-enabled host.
+- [ ] Add property, concurrency, crash/restart and disk-failure tests; build dashboard/API.
+
+Status: implementation scaffold committed in Draft PR #6; Milestones 1–5 remain unverified until the stated validation gates pass.
 
 ## Milestone 6 — Kraken paper-workspace integration
 
@@ -174,13 +185,3 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [ ] Autonomous modification of active strategy or risk parameters.
 
 
-## Milestone 5 — Local paper portfolio and risk engine
-
-- [x] Add local-only deterministic Decimal risk checks and a crate-private paper authorization capability.
-- [x] Add a schema-versioned event ledger and long-only simulated Spot orders/fills.
-- [x] Add bounded asynchronous JSONL persistence and a persistence-failing closed session wrapper.
-- [x] Add operator CLI controls for paper journal init/status/pause/resume/kill.
-- [ ] Run Rust format/check/test/Clippy and refresh Cargo.lock on a Rust-enabled host.
-- [ ] Add property, concurrency, crash/restart and disk-failure tests; build dashboard/API.
-
-Status: implementation scaffold committed in Draft PR #6; Milestones 1–5 remain unverified until the stated validation gates pass.
