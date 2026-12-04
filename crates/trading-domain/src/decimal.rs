@@ -95,9 +95,22 @@ impl FromStr for Decimal {
             return Err(DecimalError::InvalidSyntax);
         }
 
-        let (negative, unsigned) = match text.strip_prefix('-') {
+        // JSON floating-point tokens may be serialized in exponent notation.
+        // Parse the exponent as an integer and adjust coefficient/scale directly;
+        // never convert through f32/f64.
+        let (mantissa, exponent) = match text.find(|character| matches!(character, 'e' | 'E')) {
+            Some(index) => {
+                let exponent = text[index + 1..]
+                    .parse::<i64>()
+                    .map_err(|_| DecimalError::InvalidSyntax)?;
+                (&text[..index], exponent)
+            }
+            None => (text, 0),
+        };
+
+        let (negative, unsigned) = match mantissa.strip_prefix('-') {
             Some(value) => (true, value),
-            None => (false, text.strip_prefix('+').unwrap_or(text)),
+            None => (false, mantissa.strip_prefix('+').unwrap_or(mantissa)),
         };
         let mut parts = unsigned.split('.');
         let whole = parts.next().ok_or(DecimalError::InvalidSyntax)?;
@@ -110,10 +123,11 @@ impl FromStr for Decimal {
             return Err(DecimalError::InvalidSyntax);
         }
 
-        let scale = u32::try_from(fractional.len()).map_err(|_| DecimalError::ScaleOutOfRange)?;
-        if scale > Self::MAX_SCALE {
-            return Err(DecimalError::ScaleOutOfRange);
-        }
+        let fractional_len = i64::try_from(fractional.len())
+            .map_err(|_| DecimalError::ScaleOutOfRange)?;
+        let mut scale = fractional_len
+            .checked_sub(exponent)
+            .ok_or(DecimalError::ScaleOutOfRange)?;
 
         let mut digits = String::with_capacity(whole.len() + fractional.len() + 1);
         if negative {
@@ -121,7 +135,22 @@ impl FromStr for Decimal {
         }
         digits.push_str(whole);
         digits.push_str(fractional);
-        let coefficient = digits.parse::<i128>().map_err(|_| DecimalError::Overflow)?;
+        let mut coefficient = digits.parse::<i128>().map_err(|_| DecimalError::Overflow)?;
+
+        if scale < 0 {
+            let power = u32::try_from(-scale).map_err(|_| DecimalError::Overflow)?;
+            let factor = Self::power_of_ten(power).ok_or(DecimalError::Overflow)?;
+            coefficient = coefficient.checked_mul(factor).ok_or(DecimalError::Overflow)?;
+            scale = 0;
+        }
+
+        // Normalize trailing fractional zeros before enforcing storage precision.
+        while scale > 0 && coefficient % 10 == 0 {
+            coefficient /= 10;
+            scale -= 1;
+        }
+
+        let scale = u32::try_from(scale).map_err(|_| DecimalError::ScaleOutOfRange)?;
         Self::new(coefficient, scale)
     }
 }
@@ -169,8 +198,17 @@ mod tests {
     }
 
     #[test]
-    fn rejects_exponents_and_invalid_characters() {
-        assert_eq!(Decimal::from_str("1e-8"), Err(DecimalError::InvalidSyntax));
+    fn parses_json_exponent_notation_without_float_conversion() {
+        assert_eq!(Decimal::from_str("1e-8").expect("valid").to_string(), "0.00000001");
+        assert_eq!(Decimal::from_str("1.25E+2").expect("valid").to_string(), "125");
+        assert_eq!(Decimal::from_str("1.2300e-3").expect("valid").to_string(), "0.00123");
+        assert_eq!(Decimal::from_str("-2.5e1").expect("valid").to_string(), "-25");
+    }
+
+    #[test]
+    fn rejects_invalid_exponents_and_characters() {
+        assert_eq!(Decimal::from_str("1e-19"), Err(DecimalError::ScaleOutOfRange));
+        assert_eq!(Decimal::from_str("1.2e+"), Err(DecimalError::InvalidSyntax));
         assert_eq!(Decimal::from_str("1.2.3"), Err(DecimalError::InvalidSyntax));
         assert_eq!(Decimal::from_str("abc"), Err(DecimalError::InvalidSyntax));
     }

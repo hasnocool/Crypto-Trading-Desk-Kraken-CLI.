@@ -48,8 +48,8 @@ impl KrakenTickerStream {
         });
         socket.send(Message::Text(request.to_string().into())).await?;
 
-        // Kraken's current v2 guidance asks clients to send a ping at least
-        // every 60 seconds. Keep a persistent interval across next_update calls.
+        // Keep a persistent application-level ping interval across next_update
+        // calls. The 45-second interval is our proactive connection-health policy.
         let mut keepalive = interval_at(
             Instant::now() + KEEPALIVE_INTERVAL,
             KEEPALIVE_INTERVAL,
@@ -114,8 +114,9 @@ fn valid_symbol(symbol: &str) -> bool {
 /// Fetch the public WebSocket v2 instrument snapshot.
 ///
 /// This channel supplies the authoritative v2 Spot pair symbols (for example
-/// BTC/USD); AssetPairs.wsname is a legacy WebSocket v1 name and is not used
-/// to infer these symbols. Tokenized assets are explicitly excluded.
+/// BTC/USD). REST AssetPairs.wsname remains useful alias metadata, but this
+/// snapshot is the source used to validate current v2 subscription symbols.
+/// Tokenized assets are explicitly excluded.
 pub async fn fetch_instrument_catalogue() -> Result<Vec<crate::models::InstrumentPair>, KrakenPublicError> {
     let (mut socket, _) = timeout(CONNECT_TIMEOUT, connect_async(PUBLIC_WS_V2_URL))
         .await

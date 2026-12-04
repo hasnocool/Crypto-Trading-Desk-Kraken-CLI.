@@ -29,7 +29,7 @@ The REST client uses a shared 1.1-second request cadence per client, a 12-second
 
 The public v2 instrument channel supplies the authoritative supported-pair list. The CLI command desk market instruments reads this list without authentication.
 
-The WebSocket ticker stream uses Kraken's public v2 endpoint and needs no API key. It preserves Kraken's RFC3339 source timestamp, applies a 12-second connection timeout, and sends the documented application-level WebSocket v2 JSON ping every 45 seconds. The application layer owns reconnect/resubscribe with bounded backoff and must wait for a fresh snapshot after reconnect.
+The WebSocket ticker stream uses Kraken's public v2 endpoint and needs no API key. It preserves Kraken's RFC3339 source timestamp, applies a 12-second connection timeout, and sends the documented application-level WebSocket v2 JSON ping every 45 seconds as a proactive connection-health check. The application layer owns reconnect/resubscribe with bounded backoff and must wait for a fresh snapshot after reconnect.
 
 ## Authenticated routes
 

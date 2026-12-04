@@ -53,7 +53,7 @@ The stream connects to the public v2 endpoint and subscribes to the ticker chann
 - Public WebSocket ticker data is unauthenticated.
 - Subscription acknowledgements and heartbeat messages are ignored by the ticker consumer.
 - Snapshot and update payloads are returned as typed TickerUpdate values, preserving Kraken's RFC3339 source timestamp when provided. Keep this separate from local receive time.
-- The stream sends Kraken's application-level JSON ping (`{"method":"ping"}`) every 45 seconds while waiting for updates. This is distinct from a protocol-level WebSocket Ping control frame.
+- The stream sends Kraken's documented application-level JSON ping (`{"method":"ping"}`) every 45 seconds as a proactive connection-health check. This is distinct from a protocol-level WebSocket Ping control frame.
 - The connection attempt has a 12-second timeout.
 - On disconnect, the app must reconnect with bounded exponential backoff and resubscribe.
 - A fresh snapshot is required after reconnect before the app can treat reconstructed local state as complete.
