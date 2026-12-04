@@ -1,79 +1,80 @@
 # Architecture baseline
 
-## Scope
+## Current scope
 
-Milestone 0 creates the workspace and domain contracts only. There is no exchange adapter, agent runtime, database, HTTP server, dashboard, strategy engine, or order executor yet.
+Milestone 0 established the domain-first workspace and paper-only safety contracts. Milestone 1 adds a read-only Kraken public market-data crate and CLI commands. Milestone 2 adds pure exact-decimal analytics and research-only strategy baselines. Milestone 3 adds frozen historical datasets, deterministic event-driven backtesting and reproducible research reports. Milestone 4 adds bounded provider-neutral, snapshot-scoped specialist research and frozen agent evaluation. No private account adapter, live execution implementation, database, HTTP server or dashboard exists yet.
 
-The product architecture and delivery scope remain defined in PROJECT_PLAN.md. This file records the current dependency direction and rules for the next milestones.
+## Workspace responsibilities
+
+- trading-domain: stable, validated domain types; exact decimal values; no external I/O.
+- kraken-public: unauthenticated Kraken Spot REST and public WebSocket v2 market data.
+- desk-cli: operator-facing commands and health/mode presentation.
+- trading-analytics: pure exact-decimal OHLCV indicators; no I/O or wall-clock access.
+- trading-strategy: deterministic baseline rules and snapshot-linked research candidates; no order authorization or execution.
+- trading-backtest: strict local OHLCV ingestion, canonical dataset manifests, replay, simulated fills and research reports; no exchange connectivity or order API.
+- trading-agents: typed specialist research contracts, Gemini/loopback llama.cpp adapters, bounded async coordination and frozen evaluation; no tools, exchange access or execution authority.
+- trading-paper: deterministic Decimal risk sizing, crate-private paper authorization, local long-only Spot order/fill lifecycle, event-sourced ledger and bounded async JSONL persistence; no Kraken connectivity or live execution.
+
+The kraken-public crate has no credential type, signing function, private route, account method or order method.
+
+## Analytics and strategy data flow
+
+1. The application fetches public Kraken ticker and OHLC data through kraken-public.
+2. It excludes the in-progress final OHLC candle and maps completed candles to trading-analytics OhlcvBar values with candle-close timestamps.
+3. trading-analytics validates series geometry and ordering and calculates indicators using Decimal.
+4. trading-strategy receives completed bars, a validated MarketSnapshot, an explicit evaluation timestamp and versioned configuration.
+5. It rejects stale snapshots/series and emits either NoTrade or a long-only TradeCandidate proposal linked to the exact snapshot ID.
+6. Candidate output is research-only; deterministic risk code in a later milestone is the only paper-order authorization boundary.
+7. trading-backtest evaluates only completed bars, creates candidate snapshots at each historical close, and schedules entry no earlier than the following bar open.
+8. The simulator applies explicit costs, tick rounding and per-bar volume caps, and writes a stable report tied to the frozen dataset hash and experiment ID.
+
+Indicator calculations use 12-decimal output precision and documented half-away-from-zero rounding. Return volatility is not annualized; timeframe-dependent annualization remains the caller's responsibility.
+
+## Specialist research data flow
+
+1. The application chooses a validated immutable snapshot and a bounded list of evidence items with source IDs and timestamps.
+2. `trading-agents` validates the evidence, a single requested forecast horizon and builds role-specific prompts. The coordinator's `as_of_ms` must exactly equal the snapshot observation timestamp. Evidence is treated as untrusted quoted data.
+3. The coordinator preflights model request count, bounded input size, output-token reservations and worst-case estimated cost.
+4. Provider adapters perform async model completion with response-size limits, timeouts and redirects/proxy routing disabled. Gemini uses its fixed Interactions API endpoint with `store: false`, no declared tools and `generation_config.tool_choice=none`; llama.cpp is loopback-only.
+5. The strict response parser verifies schema version, role, snapshot identity, exact requested horizon, confidence bounds, exact response keys and evidence allow-list references. Only a Gemini Interaction with `status=completed` proceeds; other statuses and any tool-use step fail closed, while available usage metadata is preserved.
+6. Valid reports retain provider/model/prompt/snapshot provenance. Invalid, missing, timed-out or budget-exceeded outputs remain incomplete; unknown provider billing is separately counted. Session cancellation records whether a task entered dispatch, so queued futures that never sent requests are not counted as potentially billable.
+7. Research aggregation exposes stance counts and disagreement only. It cannot create a candidate, change risk settings or authorize/execute orders.
+8. Frozen evaluation stores future-return labels separately from the prompt inputs and compares each specialist's predictions on chronological historical cases.
+
+The agent crate has no tools or arbitrary URL access. It does not receive a Kraken client or account credentials. The caller selects exactly which provider/spec bindings are available for each run.
 
 ## Dependency direction
 
-The first workspace contains:
+External adapters depend inward on domain contracts. The domain crate must not depend on HTTP clients, database clients, LLM SDKs, OS process APIs, exchange SDKs or dashboard code. `trading-agents` depends inward on `trading-domain`; provider HTTP clients remain inside the agent crate and do not enter domain/strategy/backtest.
 
-- trading-domain: stable domain vocabulary and validated data contracts.
-- desk-cli: operator-facing entry point, currently limited to help, version, mode, and doctor.
+## Public data flow
 
-Future adapters and application services must depend inward on domain contracts. The domain crate must not depend on HTTP clients, database clients, LLM SDKs, operating-system process APIs, exchange SDKs, or dashboard code.
+1. Kraken REST public catalogue/ticker/OHLC/depth responses are decoded by kraken-public.
+2. Kraken decimal strings and WebSocket JSON numeric tokens are converted to trading-domain Decimal.
+3. The adapter returns typed market models with local receive timestamps.
+4. Ticker can be converted to MarketSnapshot using a caller-supplied canonical InstrumentId and snapshot ID.
+5. The future application service validates freshness, source provenance, pair identity and quality before strategy use.
 
-## Domain contracts introduced
+## Authentication boundary
 
-- Decimal: exact base-10 coefficient/scale value; no f32/f64 financial state.
-- InstrumentId: Kraken spot instrument identity.
-- MarketSnapshot: immutable timestamped market observation with quality classification.
-- TradeCandidate: research hypothesis with entry, stop, target, source snapshot, strategy version, and expiry.
-- RiskDecision: deterministic acceptance/rejection/defer result associated with one candidate.
-- ExecutionMode: Research, Backtest, LocalPaper, KrakenPaper. No live mode exists.
-- AuthorizedPaperOrder: paper-only order proposal requiring a matching approved risk decision and idempotency key.
-- RiskLimits: basis-point limits validated for basic consistency.
-- PaperFill: simulated fill tied to one authorized paper order; fails closed on quantity overrun, non-positive values, negative fee, or invalid timestamp.
-- AuditEvent: append-only audit record with actor, category, summary, and correlation ID; validation fails closed.
+All market research uses public Kraken endpoints. Authenticated private routes are not used for scanning, charts, market data, backtesting or local paper trading.
 
-These are foundational contracts, not a complete trading model. Add fields only when a real consumer and invariant are known. Keep external JSON/API DTOs separate from domain types.
+A future live-execution adapter must be separate from kraken-public. It requires a separately approved design, minimum permissions, no withdrawal capability, deterministic risk authorization, per-order limits, audit and reconciliation. The public client never falls back to private routes.
 
-## Planned service boundaries
+## Rate limits and concurrency
 
-When a milestone requires them, introduce services for market data, analytics, strategies, risk, local paper execution, backtesting, agent orchestration, learning, storage, and the local API. Do not add placeholder crates ahead of their first tested use.
+One shared KrakenPublicClient per process shares one async rate limiter across its clones. The default REST spacing is 1.1 seconds. Do not create a client per symbol or agent. Use public WebSocket subscriptions for ongoing updates rather than REST polling storms.
 
-## Concurrency and I/O
+All runtime network, database and subprocess I/O must be async and non-blocking. Use explicit timeouts, cancellation, bounded queues, bounded task sets and backpressure. CPU-heavy backtests and batch analytics must run on a bounded worker pool. The backtest crate itself performs no network or file I/O. Model calls are async and bounded by provider timeout, concurrency and request/cost budgets; cancellation drops unfinished provider futures.
 
-All runtime network, database, and subprocess I/O must be async and non-blocking. Use explicit timeouts, cancellation, bounded queues, bounded task sets, and backpressure. CPU-heavy backtests and batch analytics must run on a bounded worker pool rather than blocking async executor threads.
+## WebSocket lifecycle
 
-Per-portfolio and per-order state transitions must be serialized or transactionally guarded. Independent market symbols and research tasks may run concurrently within explicit resource budgets.
-
-## Market facts and model outputs
-
-Market data is authoritative only when timestamped, source-tagged, validated, and fresh for the intended timeframe. LLM statements are untrusted analysis, not market facts.
-
-An agent report must identify the snapshot IDs it consumed. A trade candidate must identify the immutable snapshot, strategy ID/version, timeframe/horizon, expiry, entry, invalidation, stop, target, cost assumptions, evidence, and counter-evidence.
-
-Risk authorization is deterministic and separate from agent consensus. Agent approval never substitutes for risk authorization.
+The ticker stream uses the unauthenticated public v2 endpoint. The application layer owns reconnect, resubscription and cancellation. After reconnect, it must obtain a fresh snapshot before treating reconstructed state as complete. A quiet pair is not necessarily a disconnected feed.
 
 ## Execution path
 
-The initial path is research candidate -> deterministic risk review -> paper-only authorization contract -> future paper executor.
+The initial path is research candidate -> deterministic risk review -> paper-only authorization contract -> future local paper executor. Milestone 1 does not implement an order executor or live trading.
 
-The initial code does not contain an executor. No code in this milestone can send exchange orders.
+## Persistence and frontend
 
-A future Kraken adapter must use a narrow command allow-list and explicitly named paper workspace. It must never silently switch to a live command or infer paper mode from a missing/invalid setting.
-
-## Persistence and audit
-
-The planned first persistence layer is SQLite with WAL and migrations, as described in PROJECT_PLAN.md. It has not been introduced in Milestone 0. Order and portfolio state must eventually be recoverable from durable events and snapshots. Audit events must be append-only and contain stable correlation IDs.
-
-## Frontend
-
-The dashboard is not part of Milestone 0. The planned dashboard is a local React/TypeScript client of a Rust API, bound to loopback by default. It must not host an embedded terminal or expose credentials.
-
-## Decision records
-
-Boundary and policy decisions live in `docs/DECISIONS/`:
-
-- ADR-0001: Rust domain-first workspace.
-- ADR-0002: Paper-only capabilities and deterministic risk authority (execution modes).
-- ADR-0003: Local-first operation and non-blocking I/O.
-- ADR-0004: Official Kraken CLI as the market-data source.
-- ADR-0005: SQLite in WAL mode as the initial persistence layer.
-- ADR-0006: Local React/TypeScript dashboard client.
-- ADR-0007: Provider-neutral model adapter abstraction.
-
-Upstream version support is governed by `docs/COMPATIBILITY.md`.
+The planned first persistence layer is SQLite with WAL and migrations; it has not been introduced. The dashboard is not part of Milestone 1. The planned dashboard is a local React/TypeScript client of a Rust API bound to loopback by default.

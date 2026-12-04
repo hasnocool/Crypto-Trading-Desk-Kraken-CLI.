@@ -1,0 +1,13 @@
+[package]
+name = "trading-analytics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+trading-domain = { path = "../trading-domain" }
+
+[lints]
+workspace = true

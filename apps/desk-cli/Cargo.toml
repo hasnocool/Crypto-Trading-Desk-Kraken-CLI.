@@ -11,7 +11,13 @@ name = "desk"
 path = "src/main.rs"
 
 [dependencies]
+kraken-public = { path = "../../crates/kraken-public" }
+tokio.workspace = true
 trading-domain = { path = "../../crates/trading-domain" }
+trading-analytics = { path = "../../crates/trading-analytics" }
+trading-strategy = { path = "../../crates/trading-strategy" }
+trading-backtest = { path = "../../crates/trading-backtest" }
+trading-paper = { path = "../../crates/trading-paper" }
 
 [lints]
 workspace = true
