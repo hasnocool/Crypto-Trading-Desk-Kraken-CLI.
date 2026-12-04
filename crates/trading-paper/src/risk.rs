@@ -576,7 +576,7 @@ fn round_down_to_tick(value: Decimal, tick: Decimal) -> Option<Decimal> {
 mod tests {
     #![allow(clippy::expect_used)]
 
-    use super::{PaperConfig, RiskEngine, RiskRejection};
+    use super::{ExecutionAssumptions, PaperConfig, RiskEngine, RiskLimits, RiskRejection, mul};
     use crate::PaperLedger;
     use std::str::FromStr;
     use trading_domain::{
@@ -692,6 +692,193 @@ mod tests {
             result
                 .checked_mul_to_scale(d("3"), 6)
                 .is_some_and(|value| value.checked_cmp(d("1")).is_some_and(|order| order.is_le()))
+        );
+    }
+
+    /// Deterministic seeded generator for reproducible property checks.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            self.0 >> 11
+        }
+
+        fn below(&mut self, bound: u64) -> u64 {
+            self.next_u64() % bound
+        }
+    }
+
+    fn scale(value: u64, scale_digits: u32) -> Decimal {
+        Decimal::new(i128::from(value), scale_digits).expect("fixture decimal")
+    }
+
+    fn scenario(seed: u64) -> (TradeCandidate, MarketSnapshot, PaperConfig, i64) {
+        let mut rng = Lcg(seed);
+        let base = i128::from(rng.below(90_000)) + 10_000; // 100.00 .. 1000.00
+        let entry = Decimal::new(base, 2).expect("entry");
+        let stop_gap = Decimal::new(i128::from(rng.below(500)) + 50, 2).expect("stop gap");
+        let target_gap = Decimal::new(i128::from(rng.below(900)) + 50, 2).expect("target gap");
+        let stop = entry.checked_sub(stop_gap).expect("stop");
+        let target = entry.checked_add(target_gap).expect("target");
+        let candidate = TradeCandidate {
+            candidate_id: CandidateId::new("candidate-prop").expect("id"),
+            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD")
+                .expect("instrument"),
+            strategy_id: StrategyId::new("prop").expect("strategy"),
+            strategy_version: "1.0.0".to_owned(),
+            snapshot_id: "snapshot-prop".to_owned(),
+            created_at_ms: 1_000,
+            expires_at_ms: 1_000 + i64::try_from(rng.below(60_000)).expect("ttl"),
+            side: CandidateSide::Long,
+            entry,
+            stop,
+            target,
+            thesis: "property fixture".to_owned(),
+        };
+        // Half-spread from 0 to 400 bps; most scenarios stay inside limits.
+        let half_spread_bps = rng.below(400);
+        let mid = entry;
+        let spread = mul(mid, scale(half_spread_bps, 0))
+            .and_then(|value| value.checked_div_to_scale(scale(10_000, 0), 8))
+            .expect("spread");
+        let half = spread
+            .checked_div_to_scale(scale(2, 0), 8)
+            .expect("half spread");
+        let bid = mid.checked_sub(half).expect("bid");
+        let ask = mid.checked_add(half).expect("ask");
+        let snapshot = MarketSnapshot {
+            snapshot_id: "snapshot-prop".to_owned(),
+            instrument: candidate.instrument.clone(),
+            observed_at_ms: 2_000,
+            received_at_ms: 2_000 + i64::try_from(rng.below(500)).expect("receive"),
+            bid: Some(bid),
+            ask: Some(ask),
+            last: Some(mid),
+            base_volume_24h: Some(scale(1_000, 0)),
+            quality: DataQuality::Valid,
+        };
+        // Limits are generated inside the validated envelope: every limit is
+        // positive and at most 100%, and trade risk never exceeds open risk.
+        let trade_bps = u32::try_from(rng.below(475) + 25).expect("bps");
+        let open_bps = (trade_bps + u32::try_from(rng.below(475) + 1).expect("bps")).min(10_000);
+        let config = PaperConfig {
+            risk_limits: RiskLimits {
+                max_trade_risk_bps: trade_bps.min(open_bps),
+                max_open_risk_bps: open_bps,
+                daily_loss_limit_bps: u32::try_from(rng.below(9_900) + 100).expect("bps"),
+                max_single_asset_notional_bps: u32::try_from(rng.below(9_500) + 500).expect("bps"),
+                max_positions: u16::try_from(rng.below(8) + 1).expect("positions"),
+            },
+            execution: ExecutionAssumptions {
+                fee_bps: 40,
+                half_spread_bps: 10,
+                slippage_bps: 10,
+                tick_size: scale(1, 2),
+            },
+            minimum_notional: scale(1, 0),
+            max_snapshot_age_ms: i64::try_from(rng.below(20_000)).expect("age"),
+            max_spread_bps: u16::try_from(rng.below(500) + 50).expect("spread bps"),
+        };
+        let now_ms = 2_000 + i64::try_from(rng.below(10_000)).expect("now");
+        (candidate, snapshot, config, now_ms)
+    }
+
+    #[test]
+    fn seeded_risk_properties_hold_across_generated_scenarios() {
+        for seed in 1..=600_u64 {
+            let (candidate, snapshot, config, now_ms) = scenario(seed * 2_654_435_761);
+            let engine = RiskEngine::new(config).expect("engine");
+            let ledger = PaperLedger::new(scale(10_000, 0), 2_000).expect("ledger");
+            let assessment = engine.review(&candidate, &snapshot, &ledger, now_ms);
+
+            // Approval is exactly the absence of typed rejections.
+            assert_eq!(
+                assessment.is_approved(),
+                assessment.rejections.is_empty() && assessment.authorization.is_some(),
+                "seed {seed}: {:?}",
+                assessment.rejections
+            );
+
+            if let Some(sizing) = assessment.sizing.as_ref() {
+                // An approved order never exceeds its budget or the cash on hand.
+                assert!(
+                    sizing
+                        .open_risk_after
+                        .checked_cmp(sizing.risk_budget)
+                        .is_some_and(|order| order.is_le()),
+                    "seed {seed}: risk budget exceeded"
+                );
+                assert!(
+                    sizing.notional.is_positive()
+                        && sizing
+                            .notional
+                            .checked_cmp(config.minimum_notional)
+                            .is_some_and(|order| order.is_ge()),
+                    "seed {seed}: below minimum notional"
+                );
+                assert!(
+                    sizing
+                        .notional
+                        .checked_cmp(scale(10_000, 0))
+                        .is_some_and(|order| order.is_le()),
+                    "seed {seed}: notional above available cash"
+                );
+            }
+
+            // Degrading an input can never manufacture an approval: review
+            // reports every early-phase failure it hits and returns before
+            // later checks, so the invariant is that approval never appears
+            // from a worse input, not that the reason list only grows.
+            let (older_candidate, older_snapshot, older_config, _) = scenario(seed * 2_654_435_761);
+            let mut aged = older_snapshot.clone();
+            aged.observed_at_ms = aged.observed_at_ms.saturating_sub(1_000_000);
+            let aged_engine = RiskEngine::new(older_config).expect("engine");
+            let aged_assessment = aged_engine.review(&older_candidate, &aged, &ledger, now_ms);
+            if aged_assessment.authorization.is_some() {
+                assert!(
+                    assessment.authorization.is_some(),
+                    "seed {seed}: a degraded snapshot produced an approval"
+                );
+            }
+            assert!(
+                aged_assessment.authorization.is_none() || aged_assessment.rejections.is_empty(),
+                "seed {seed}: approval with live rejections"
+            );
+
+            // Snapshot identity mismatch always fails closed.
+            let mut mismatched = snapshot.clone();
+            mismatched.snapshot_id = "different-snapshot".to_owned();
+            let mismatch = engine.review(&candidate, &mismatched, &ledger, now_ms);
+            assert!(
+                mismatch.authorization.is_none(),
+                "seed {seed}: identity mismatch approved"
+            );
+        }
+    }
+
+    #[test]
+    fn paused_and_killed_portfolios_never_approve() {
+        let (candidate, snapshot, config, now_ms) = scenario(7);
+        let engine = RiskEngine::new(config).expect("engine");
+        let mut paused = PaperLedger::new(scale(10_000, 0), 2_000).expect("ledger");
+        paused.pause("operator pause", 2_000).expect("pause");
+        assert!(
+            engine
+                .review(&candidate, &snapshot, &paused, now_ms)
+                .authorization
+                .is_none()
+        );
+        let mut killed = PaperLedger::new(scale(10_000, 0), 2_000).expect("ledger");
+        killed.kill("operator kill", 2_000).expect("kill");
+        assert!(
+            engine
+                .review(&candidate, &snapshot, &killed, now_ms)
+                .authorization
+                .is_none()
         );
     }
 }

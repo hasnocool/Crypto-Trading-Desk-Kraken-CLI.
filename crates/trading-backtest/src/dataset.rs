@@ -72,6 +72,26 @@ pub enum DatasetError {
     ArithmeticOverflow,
 }
 
+impl std::fmt::Display for DatasetError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidDatasetId => formatter.write_str("dataset id was invalid"),
+            Self::InvalidInterval => formatter.write_str("bar interval was invalid"),
+            Self::InvalidBars => formatter.write_str("dataset bars were invalid"),
+            Self::IrregularTimestamps => formatter.write_str("bar timestamps were irregular"),
+            Self::HashMismatch => formatter.write_str("frozen dataset hash did not match"),
+            Self::InvalidCsvHeader => formatter.write_str("OHLCV CSV header was invalid"),
+            Self::InvalidCsvRow => formatter.write_str("OHLCV CSV row was invalid"),
+            Self::CsvTooLarge => formatter.write_str("OHLCV CSV exceeded the size limit"),
+            Self::TooManyBars => formatter.write_str("dataset exceeded the bar limit"),
+            Self::InvalidSplit => formatter.write_str("requested split was invalid"),
+            Self::ArithmeticOverflow => formatter.write_str("dataset arithmetic overflowed"),
+        }
+    }
+}
+
+impl std::error::Error for DatasetError {}
+
 impl FrozenDataset {
     pub fn freeze(
         dataset_id: impl Into<String>,

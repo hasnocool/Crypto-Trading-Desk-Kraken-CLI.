@@ -14,3 +14,7 @@ trading-strategy = { path = "../trading-strategy" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+kraken-public = { path = "../kraken-public" }

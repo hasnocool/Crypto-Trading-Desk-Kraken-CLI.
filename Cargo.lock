@@ -1537,7 +1537,9 @@ dependencies = [
 name = "trading-backtest"
 version = "0.1.0"
 dependencies = [
+ "kraken-public",
  "sha2",
+ "tokio",
  "trading-analytics",
  "trading-domain",
  "trading-strategy",
