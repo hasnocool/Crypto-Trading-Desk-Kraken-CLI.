@@ -80,6 +80,128 @@ impl Decimal {
         let (left, right, _) = self.aligned_coefficients(other)?;
         Some(left.cmp(&right))
     }
+    pub fn checked_abs(self) -> Option<Self> {
+        Self::new(self.coefficient.checked_abs()?, self.scale).ok()
+    }
+
+    /// Multiply and round at the requested scale using half-away-from-zero.
+    pub fn checked_mul_to_scale(self, other: Self, output_scale: u32) -> Option<Self> {
+        if output_scale > Self::MAX_SCALE {
+            return None;
+        }
+        let coefficient = self.coefficient.checked_mul(other.coefficient)?;
+        let product_scale = self.scale.checked_add(other.scale)?;
+        let coefficient = if product_scale > output_scale {
+            Self::round_div_half_away_from_zero(
+                coefficient,
+                Self::power_of_ten(product_scale - output_scale)?,
+            )?
+        } else {
+            coefficient.checked_mul(Self::power_of_ten(output_scale - product_scale)?)?
+        };
+        Self::new(coefficient, output_scale).ok()
+    }
+
+    /// Divide and round at the requested scale using half-away-from-zero.
+    pub fn checked_div_to_scale(self, other: Self, output_scale: u32) -> Option<Self> {
+        if output_scale > Self::MAX_SCALE || other.coefficient == 0 {
+            return None;
+        }
+        let exponent = i64::from(other.scale)
+            .checked_add(i64::from(output_scale))?
+            .checked_sub(i64::from(self.scale))?;
+        let (numerator, denominator) = if exponent >= 0 {
+            (
+                self.coefficient
+                    .checked_mul(Self::power_of_ten(u32::try_from(exponent).ok()?)?)?,
+                other.coefficient,
+            )
+        } else {
+            (
+                self.coefficient,
+                other.coefficient.checked_mul(Self::power_of_ten(
+                    u32::try_from(exponent.checked_neg()?).ok()?,
+                )?)?,
+            )
+        };
+        Self::new(
+            Self::round_div_half_away_from_zero(numerator, denominator)?,
+            output_scale,
+        )
+        .ok()
+    }
+
+    /// Square root rounded to the nearest output unit; negative inputs fail.
+    pub fn checked_sqrt_to_scale(self, output_scale: u32) -> Option<Self> {
+        if self.coefficient < 0 || output_scale > Self::MAX_SCALE {
+            return None;
+        }
+        if self.coefficient == 0 {
+            return Some(Self::zero());
+        }
+
+        let exponent = i64::from(output_scale)
+            .checked_mul(2)?
+            .checked_sub(i64::from(self.scale))?;
+        let (numerator, denominator) = if exponent >= 0 {
+            (
+                u128::try_from(self.coefficient).ok()?.checked_mul(
+                    u128::try_from(Self::power_of_ten(u32::try_from(exponent).ok()?)?).ok()?,
+                )?,
+                1_u128,
+            )
+        } else {
+            (
+                u128::try_from(self.coefficient).ok()?,
+                u128::try_from(Self::power_of_ten(
+                    u32::try_from(exponent.checked_neg()?).ok()?,
+                )?)
+                .ok()?,
+            )
+        };
+
+        let radicand = numerator / denominator;
+        let root = Self::integer_sqrt(radicand);
+        let lower_square = root.checked_mul(root)?;
+        let midpoint_floor = lower_square.checked_add(root)?;
+        let remainder = numerator % denominator;
+        let quarter = denominator / 4 + u128::from(denominator % 4 != 0);
+        let round_up =
+            radicand > midpoint_floor || (radicand == midpoint_floor && remainder >= quarter);
+        let rounded = if round_up { root.checked_add(1)? } else { root };
+        Self::new(i128::try_from(rounded).ok()?, output_scale).ok()
+    }
+
+    fn round_div_half_away_from_zero(numerator: i128, denominator: i128) -> Option<i128> {
+        if denominator == 0 {
+            return None;
+        }
+        let quotient = numerator.checked_div(denominator)?;
+        let remainder = numerator.checked_rem(denominator)?;
+        if remainder == 0 {
+            return Some(quotient);
+        }
+        let remainder_abs = remainder.unsigned_abs();
+        let denominator_abs = denominator.unsigned_abs();
+        if remainder_abs < denominator_abs - remainder_abs {
+            return Some(quotient);
+        }
+        let negative = (numerator < 0) ^ (denominator < 0);
+        quotient.checked_add(if negative { -1 } else { 1 })
+    }
+
+    fn integer_sqrt(value: u128) -> u128 {
+        if value < 2 {
+            return value;
+        }
+        let mut current = value;
+        let mut next = current / 2;
+        while next < current {
+            current = next;
+            next = (current + value / current) / 2;
+        }
+        current
+    }
 
     fn aligned_coefficients(self, other: Self) -> Option<(i128, i128, u32)> {
         let scale = self.scale.max(other.scale);
@@ -277,5 +399,118 @@ mod tests {
             left.checked_add(right).expect("no overflow").to_string(),
             "1.3"
         );
+    }
+    #[test]
+    fn checked_mul_div_and_sqrt_are_exact_to_requested_scale() {
+        assert_eq!(
+            Decimal::from_str("1.2345")
+                .expect("a")
+                .checked_mul_to_scale(Decimal::from_str("2.5").expect("b"), 8)
+                .expect("product")
+                .to_string(),
+            "3.08625"
+        );
+        assert_eq!(
+            Decimal::new(1, 0)
+                .expect("one")
+                .checked_div_to_scale(Decimal::new(3, 0).expect("three"), 6)
+                .expect("third")
+                .to_string(),
+            "0.333333"
+        );
+        assert_eq!(
+            Decimal::new(2, 0)
+                .expect("two")
+                .checked_sqrt_to_scale(6)
+                .expect("root")
+                .to_string(),
+            "1.414214"
+        );
+    }
+
+    #[test]
+    fn checked_arithmetic_rejects_zero_division_and_negative_sqrt() {
+        assert!(
+            Decimal::new(1, 0)
+                .expect("one")
+                .checked_div_to_scale(Decimal::zero(), 8)
+                .is_none()
+        );
+        assert!(
+            Decimal::new(-1, 0)
+                .expect("negative")
+                .checked_sqrt_to_scale(6)
+                .is_none()
+        );
+    }
+
+    /// Deterministic seeded generator for reproducible property checks.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            self.0 >> 11
+        }
+
+        fn decimal(&mut self) -> Decimal {
+            let coefficient = i128::from(self.next_u64() % 1_000_000) - 500_000;
+            let scale = u32::try_from(self.next_u64() % 7).expect("bound");
+            Decimal::new(coefficient, scale).expect("fixture")
+        }
+    }
+
+    #[test]
+    fn seeded_decimal_properties_hold_across_generated_values() {
+        let mut rng = Lcg(0x5eed_1234);
+        for _ in 0..2_000 {
+            let a = rng.decimal();
+            let b = rng.decimal();
+
+            // Addition is commutative and associative.
+            let sum = a.checked_add(b).expect("sum");
+            assert_eq!(sum, b.checked_add(a).expect("commuted sum"));
+            if let (Some(left), Some(right)) = (
+                a.checked_add(b).and_then(|s| s.checked_add(sum)),
+                b.checked_add(sum).and_then(|s| a.checked_add(s)),
+            ) {
+                assert_eq!(left, right);
+            }
+
+            // Trailing zeros are normalized away.
+            let scaled = Decimal::new(a.coefficient() * 10, a.scale() + 1);
+            if let Ok(scaled) = scaled {
+                assert_eq!(scaled, a);
+            }
+
+            // Multiplication is commutative at a fixed output scale.
+            if let (Some(ab), Some(ba)) =
+                (a.checked_mul_to_scale(b, 12), b.checked_mul_to_scale(a, 12))
+            {
+                assert_eq!(ab, ba);
+            }
+
+            // Multiplication then division round-trips within one unit of
+            // the 12-digit output scale.
+            if let Some(round_trip) = a
+                .checked_mul_to_scale(b, 12)
+                .and_then(|product| product.checked_div_to_scale(b, 12))
+            {
+                let delta = round_trip
+                    .checked_sub(a)
+                    .or_else(|| a.checked_sub(round_trip))
+                    .expect("delta");
+                let tolerance = Decimal::new(1, 12).expect("tolerance");
+                assert!(delta.checked_cmp(tolerance).expect("cmp").is_le());
+            }
+
+            // Display round-trips through FromStr.
+            let rendered = a.to_string();
+            let parsed: Decimal = rendered.parse().expect("parse back");
+            assert_eq!(parsed, a);
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 A local-first, Rust-based cryptocurrency research and paper-trading workstation built around Kraken's public market-data API and a coordinated team of specialist AI research agents.
 
-**Project status:** Milestone 1 public market-data implementation scaffold is on branch feat/milestone-1-kraken-public-data. Rust and live-network verification remain pending.
+**Project status:** Milestone 1 public market data and Milestone 2 analytics/strategy scaffolds are on stacked feature branches. Rust compilation, tests, lockfile generation and live Kraken verification remain pending.
 
 ## Start here
 
@@ -12,6 +12,20 @@ A local-first, Rust-based cryptocurrency research and paper-trading workstation 
 - Kraken public API integration: docs/KRAKEN_PUBLIC_API.md
 - Milestone queue: TODO.md
 - Coding-agent instructions: AGENTS.md
+
+## Milestone 2 — deterministic analytics
+
+Implementation branch: `feat/milestone-2-deterministic-analytics` · [Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3)
+
+The workspace includes:
+
+- trading-analytics: exact-decimal SMA, EMA, Wilder RSI, MACD, Wilder ATR, rolling VWAP, rolling return volatility and Bollinger bands.
+- trading-strategy: versioned trend-following, mean-reversion, breakout and no-trade baselines.
+- desk market analyze BTC/USD 60: reads a public ticker plus completed public OHLC candles and prints research-only signals/candidates.
+
+Indicator calculations use an explicit maximum 12-decimal output scale (trailing zeros are normalized away) and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
+
+See docs/STRATEGY_BASELINES.md for formulas, thresholds, output contracts and limitations.
 
 ## Public market data — no API key
 
@@ -24,6 +38,7 @@ Current CLI commands:
 - desk market ticker XBTUSD
 - desk market ohlc XBTUSD 60
 - desk market depth XBTUSD 10
+- desk market analyze BTC/USD 60
 
 The REST client uses a shared 1.1-second request cadence per client, a 12-second timeout, an 8 MiB response limit, typed rate-limit errors, and exact decimal parsing. Clone one shared client across app tasks so those tasks share the same limiter; do not create one client per symbol or agent.
 
@@ -41,7 +56,7 @@ Authenticated Kraken routes are not used for research, public market data, backt
 - kraken-public — unauthenticated Kraken Spot REST and public WebSocket market data.
 - desk-cli — local operator commands.
 
-No strategy engine, agent runtime, database, dashboard, or trading executor has been implemented yet.
+The initial deterministic analytics and strategy-baseline crates are implemented as scaffolds. Agent runtime, database, dashboard, paper executor and live trading have not been implemented.
 
 ## Local development
 
