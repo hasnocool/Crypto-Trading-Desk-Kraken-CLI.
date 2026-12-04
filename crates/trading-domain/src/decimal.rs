@@ -17,6 +17,18 @@ pub enum DecimalError {
     Overflow,
 }
 
+impl std::fmt::Display for DecimalError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ScaleOutOfRange => formatter.write_str("decimal scale out of range"),
+            Self::InvalidSyntax => formatter.write_str("decimal syntax was invalid"),
+            Self::Overflow => formatter.write_str("decimal operation overflowed"),
+        }
+    }
+}
+
+impl std::error::Error for DecimalError {}
+
 impl Decimal {
     pub const MAX_SCALE: u32 = 18;
 

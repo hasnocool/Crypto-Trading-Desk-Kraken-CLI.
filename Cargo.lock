@@ -213,9 +213,7 @@ version = "0.1.0"
 dependencies = [
  "kraken-public",
  "tokio",
- "trading-analytics",
  "trading-domain",
- "trading-strategy",
 ]
 
 [[package]]
@@ -1498,23 +1496,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "trading-analytics"
-version = "0.1.0"
-dependencies = [
- "trading-domain",
-]
-
-[[package]]
 name = "trading-domain"
 version = "0.1.0"
-
-[[package]]
-name = "trading-strategy"
-version = "0.1.0"
-dependencies = [
- "trading-analytics",
- "trading-domain",
-]
 
 [[package]]
 name = "try-lock"

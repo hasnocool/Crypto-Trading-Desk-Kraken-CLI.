@@ -157,11 +157,11 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::{
-        ExecutionMode, PaperOrderAuthorizationError, RiskDecision, RiskDecisionKind, RiskLimits,
-        RiskLimitsError,
+        ExecutionMode, PaperOrderAuthorizationError, RiskDecision, RiskLimits, RiskLimitsError,
     };
     use crate::{
-        CandidateId, CandidateSide, Decimal, InstrumentId, StrategyId, TradeCandidate, Venue,
+        CandidateId, CandidateSide, Decimal, InstrumentId, RiskDecisionKind, StrategyId,
+        TradeCandidate, Venue,
     };
 
     fn candidate() -> TradeCandidate {
