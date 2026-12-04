@@ -21,7 +21,8 @@ The workspace includes:
 
 - trading-analytics: exact-decimal SMA, EMA, Wilder RSI, MACD, Wilder ATR, rolling VWAP, rolling return volatility and Bollinger bands.
 - trading-strategy: versioned trend-following, mean-reversion, breakout and no-trade baselines.
-- desk market analyze BTC/USD 60: reads a public ticker plus completed public OHLC candles and prints research-only signals/candidates.
+- desk market analyze BTC/USD 60
+- desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps>: reads a public ticker plus completed public OHLC candles and prints research-only signals/candidates.
 
 Indicator calculations use an explicit 12-decimal output scale and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
 
@@ -56,7 +57,21 @@ Authenticated Kraken routes are not used for research, public market data, backt
 - kraken-public — unauthenticated Kraken Spot REST and public WebSocket market data.
 - desk-cli — local operator commands.
 
-The initial deterministic analytics and strategy-baseline crates are implemented as scaffolds. Agent runtime, database, dashboard, paper executor and live trading have not been implemented.
+## Milestone 3 — historical backtesting and replay
+
+Implementation branch: `feat/milestone-3-backtesting-replay` · [Draft PR #4](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/4)
+
+The new `trading-backtest` crate freezes strict OHLCV CSV datasets with canonical SHA-256 manifests, validates candle continuity, and runs deterministic replay. Candidates are generated only from completed bars and can enter only at the next bar's open. The simulator models explicit fees, half-spread, slippage, instrument tick size, candle-volume participation, partial fills, pending exits and conservative stop-first handling when OHLC bars touch both risk levels.
+
+It includes chronological splits, expanding-history walk-forward windows, bounded parameter sensitivity, a buy-and-hold control, drawdown/return metrics and stable report exports. OHLC volume participation is only a coarse liquidity cap; candle data cannot prove queue position or exact intrabar fills. See docs/BACKTESTING.md.
+
+The new local-only command is:
+
+```text
+desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps> [position-notional] [starting-cash] [report-path]
+```
+
+M1, M2 and M3 remain unverified until Rust checks and evidence gates are run. Agent runtime, database, dashboard, paper executor and live trading have not been implemented.
 
 ## Local development
 

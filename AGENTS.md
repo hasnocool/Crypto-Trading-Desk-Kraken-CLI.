@@ -28,9 +28,13 @@ This is the mandatory entry point for automated and human contributors.
 - Keep dependencies minimal and justify new runtime, serialization, persistence or UI dependencies in an ADR.
 - Use decimal/fixed-point representations for prices, quantities, fees and money. Do not use f32/f64 for financial state or indicator calculations.
 - Analytics functions must be pure, receive timestamps/configuration as inputs, document rounding and never read the wall clock.
+- Backtests must use frozen canonical datasets with integrity hashes; signal at a completed candle may only execute no earlier than the next candle open.
+- Every simulated entry and exit must disclose fees, spread, slippage, tick rounding and liquidity assumptions. OHLCV bar fills are approximations, never exchange fill evidence.
+- Backtests must not use future bars, future snapshots, or future data during candidate evaluation. Warm-up history in walk-forward tests may inform indicators but cannot create pre-window orders.
 - Strategy baselines emit research candidates tied to immutable snapshot IDs; a candidate is not an order and cannot authorize execution.
 - Runtime network, database and child-process I/O must be async and non-blocking. Bound concurrency, queues, retries, output sizes and resource use.
 - Do not block Tokio executor threads with synchronous I/O or CPU-heavy analysis. Use bounded worker pools for CPU-heavy work.
+- Keep historical CSV reads asynchronous and size-bounded. Run CPU-heavy backtests on a bounded blocking/CPU worker pool; do not spawn unbounded replay tasks.
 - Do not use shell command construction to invoke external tools. Use argument arrays and explicit environment allow-lists.
 - Do not pass credentials in command arguments, logs, prompts, fixtures or source files.
 - Use typed errors. Avoid unwrap, expect, panic, todo, unimplemented and dbg in production code.

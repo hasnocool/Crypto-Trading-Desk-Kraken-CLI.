@@ -4,8 +4,8 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 2 — Deterministic analytics and strategy baselines
-- Status: Milestone 1 remains unverified on feat/milestone-1-kraken-public-data; Milestone 2 implementation scaffold committed to feat/milestone-2-deterministic-analytics (Draft PR #3)
+- Current milestone: 3 — Historical backtesting and replay
+- Status: Milestone 1 and Milestone 2 remain unverified; Milestone 3 implementation scaffold committed to feat/milestone-3-backtesting-replay (Draft PR #4)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
 - Validation status: not run; this environment has no cargo, rustc or rustfmt
@@ -87,11 +87,30 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Milestone 3 — Historical backtesting and replay
 
-- [ ] Define frozen-dataset manifest and integrity hashes.
-- [ ] Implement chronological train/validation/test splits and event-driven replay.
-- [ ] Model venue fees, spread, slippage, tick sizes, partial fills and unfilled orders.
-- [ ] Add walk-forward, sensitivity and benchmark reports.
-- [ ] Add leakage/look-ahead tests and reproducibility checks.
+### Implemented scaffold on feat/milestone-3-backtesting-replay; verification pending
+
+- [x] Add strict bounded OHLCV CSV ingestion with exact Decimal parsing.
+- [x] Freeze canonical OHLCV datasets with versioned SHA-256 manifests and integrity rechecks.
+- [x] Reject malformed OHLC, irregular intervals, missing bars and non-monotonic timestamps.
+- [x] Add non-overlapping chronological train/validation/test splits.
+- [x] Add expanding-history walk-forward windows; pre-test bars are indicators-only warm-up.
+- [x] Add next-candle-open entry after a completed-candle signal; no same-close fills.
+- [x] Model explicit fees, adverse half-spread, slippage, tick rounding and per-candle volume participation.
+- [x] Model partial entry, partial exit, unfilled orders and pending exits.
+- [x] Resolve same-candle stop/target ambiguity conservatively using stop-first ordering.
+- [x] Add equity, return, drawdown, win-rate, profit-factor, fee and buy-and-hold benchmark reporting.
+- [x] Add bounded parameter-sensitivity execution and deterministic experiment IDs.
+- [x] Add stable line-oriented report export and local-only `desk backtest` CLI.
+
+### Remaining before Milestone 3 can be marked complete
+
+- [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
+- [ ] Refresh and commit Cargo.lock after dependency resolution.
+- [ ] Add property tests for tick rounding, quantity capacity, fee math, cash conservation and P&L reconciliation.
+- [ ] Add independently sourced frozen Kraken historical datasets and verify their manifests/hashes.
+- [ ] Audit no-look-ahead, gap handling, partial fills, pending exits, open end-of-data positions and all walk-forward windows.
+- [ ] Compare every baseline with no-trade and buy-and-hold after costs; report sample sizes, drawdown and uncertainty.
+- [ ] Keep the bar-volume model explicitly labeled as an approximation, not actual exchange fill evidence.
 
 ## Milestone 4 — Specialist AI research team
 

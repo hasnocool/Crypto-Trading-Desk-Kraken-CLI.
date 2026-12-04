@@ -737,18 +737,26 @@ Exit criteria:
 
 ### Milestone 3 — Historical backtesting and replay
 
+Implementation status: initial scaffold committed on `feat/milestone-3-backtesting-replay` (Draft PR #4); compile, test, lockfile and historical-data evidence gates remain pending.
+
 Deliverables:
-- Historical data ingestion and integrity checks.
-- Frozen datasets, content hashes, chronological splits, event-driven simulator.
-- Fees, spread, slippage, fill, partial-fill, and precision models.
-- Benchmark reports, walk-forward tests, parameter sensitivity, and experiment registry.
-- Reproducible exports.
+- Strict bounded OHLCV CSV ingestion with exact Decimal parsing, continuity and geometry validation.
+- Frozen datasets with versioned canonical SHA-256 manifests and integrity rechecks.
+- Non-overlapping chronological train/validation/test ranges and expanding-history walk-forward windows.
+- Event-driven long-only spot replay; signals occur at completed candle close and entries execute no earlier than the next candle open.
+- Explicit fees, adverse half-spread, slippage, directional tick rounding, candle-volume participation limits, partial fills, unfilled orders and pending exits.
+- Conservative stop-first resolution when OHLC data cannot disambiguate stop/target order.
+- Cost-aware buy-and-hold control, equity/return/drawdown/trade metrics, bounded parameter sensitivity and deterministic experiment IDs.
+- Stable report export tied to the frozen dataset hash and exact strategy/execution configuration.
 
 Exit criteria:
-- Deterministic replay from frozen data/config.
-- No look-ahead, future leakage, or impossible fills in audited test cases.
-- Cost assumptions appear in every report.
+- Deterministic replay from verified frozen data and immutable configuration.
+- No look-ahead, future leakage, same-close fills or impossible fills in audited test cases.
+- Every report records fees, spread, slippage, tick and liquidity assumptions.
+- Partial/unfilled order, pending exit and end-of-data open position behavior are tested.
 - Strategies failing predefined pass criteria remain research-only.
+- Rust workspace formatting, compilation, tests and Clippy pass; Cargo.lock is regenerated.
+- Historical dataset provenance and cost-adjusted strategy/no-trade/benchmark comparisons are independently reviewed.
 
 ### Milestone 4 — Specialist agent research team
 

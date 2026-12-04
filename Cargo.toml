@@ -1,6 +1,6 @@
 [workspace]
-members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy"]
-default-members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy"]
+members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy", "crates/trading-backtest"]
+default-members = ["apps/desk-cli", "crates/trading-domain", "crates/kraken-public", "crates/trading-analytics", "crates/trading-strategy", "crates/trading-backtest"]
 resolver = "3"
 
 [workspace.package]
@@ -11,10 +11,11 @@ license = "MIT"
 
 [workspace.dependencies]
 futures-util = "0.3.34"
+sha2 = "0.11.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream"] }
 serde_json = { version = "1.0.154", features = ["arbitrary_precision"] }
 thiserror = "2.0.21"
-tokio = { version = "1.53.3", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.53.3", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 url = "2.5.8"
 wiremock = "0.6.5"
