@@ -4,11 +4,12 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 3 — Historical backtesting and replay
-- Status: Milestones 1 and 2 verified locally; Milestone 3 repaired and verified locally (Draft PR #4)
+- Current milestone: 4 — Specialist AI research team
+- Status: Milestones 1-3 verified locally; Milestone 4 repaired and verified locally (Draft PR #5)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
-- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 66 workspace tests). Repairs on this branch: restored the CLI analyze/backtest commands accidentally dropped during conflict resolution, fixed the two failing tests (gap fixture created a duplicate timestamp; collision fixtures drove the ATR stop negative), compiled against pinned reqwest 0.13/thiserror 2.0, satisfied current Clippy lints, refactored `execute_exit` to a bundled request struct, made the buy-and-hold benchmark pay the same adjusted prices as the strategy path, bound walk-forward test windows from overlapping, derived the manifest hash venue from the instrument instead of a hardcoded string, removed the false early-timestamp rejection, recorded the unattempted final-bar candidate as an expired order, and added look-ahead-invariance, open-position, sensitivity and gap tests.
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 85 workspace tests). Repairs carried into this branch from lower milestones (restored CLI analyze/backtest commands, reqwest 0.13/thiserror 2.0 compile fixes, engine refactor, fixture fixes, benchmark cost alignment, walk-forward overlap bound, manifest venue derivation, look-ahead/open-position/sensitivity/expired-candidate tests) plus Milestone 4-specific repairs: fixed trading-agents compile errors (String/&str role and stance parsing, test-module imports and temporaries, serde_json Value accessor), raised the coordinator token fixture above the real prompt+schema upper bound, added the missing test-module clippy allowance, removed the unused import, aligned the Gemini step-type whitelist with the documented Interactions API, stopped reading the nonexistent Gemini finish_reason field, replaced key-shaped test literals with obviously fake ones, and hardened the evaluation hash with the actual prompt template text and agent schema version.
+- Known limitations acknowledged: trading-agents has no in-repo CLI consumer yet (deferred to a later milestone); risk property tests, concurrent duplicate/crash-restart/disk-failure tests and independently sourced frozen research datasets remain open work listed below.
 - Lockfile status: regenerated and committed on the Rust-enabled host
 
 ## Milestone 0 — Project foundation and contracts

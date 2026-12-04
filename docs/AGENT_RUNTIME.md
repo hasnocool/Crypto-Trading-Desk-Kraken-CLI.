@@ -145,8 +145,8 @@ The crate contains deterministic fake-provider tests for strict schema/evidence 
 Before Milestone 4 is complete:
 - Run workspace formatting, check, tests and Clippy on a Rust-enabled host; resolve all failures.
 - Refresh \`Cargo.lock\`.
-- Execute the fake HTTP contract tests using a Rust-enabled host and fix any request/response contract failures.
-- Add timeout/cancellation and reported/unknown-cost accounting tests.
+- Execute the fake HTTP contract tests using a Rust-enabled host and fix any request/response contract failures (done locally: wiremock-backed provider tests pass).
+- Timeout/cancellation and reported/unknown-cost accounting tests exist and pass locally.
 - Verify provider pricing, model identifiers, model retention/zero-data-retention settings and supported JSON schema behavior against the selected provider accounts.
 - Review prompts and adversarial evidence fixtures; verify untrusted evidence cannot broaden capabilities.
 - Add frozen, independently sourced evaluation cases with correct forward-label provenance, then review accuracy, coverage, confidence calibration and disagreement on out-of-sample windows.

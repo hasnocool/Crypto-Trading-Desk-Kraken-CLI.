@@ -427,15 +427,17 @@ fn run_backtest_range(
                 active.exit_reason = Some(reason);
                 let result = execute_exit(
                     active,
-                    bar.timestamp_ms,
-                    reference_price,
-                    phase,
-                    fill_reason,
-                    &mut remaining_capacity,
-                    &mut cash,
-                    &mut total_fees,
-                    &mut fills,
-                    config.execution,
+                    ExitRequest {
+                        timestamp_ms: bar.timestamp_ms,
+                        reference_price,
+                        phase,
+                        reason: fill_reason,
+                        remaining_capacity: &mut remaining_capacity,
+                        cash: &mut cash,
+                        total_fees: &mut total_fees,
+                        fills: &mut fills,
+                        execution: config.execution,
+                    },
                 )?;
                 if let Some(trade) = result {
                     closed_trade = Some(trade);
@@ -785,18 +787,34 @@ fn exit_trigger(
     Ok(None)
 }
 
-fn execute_exit(
-    position: &mut Position,
+/// Bundled exit-execution inputs for [`execute_exit`].
+struct ExitRequest<'a> {
     timestamp_ms: i64,
     reference_price: Decimal,
     phase: FillPhase,
     reason: FillReason,
-    remaining_capacity: &mut Decimal,
-    cash: &mut Decimal,
-    total_fees: &mut Decimal,
-    fills: &mut Vec<SimulatedFill>,
+    remaining_capacity: &'a mut Decimal,
+    cash: &'a mut Decimal,
+    total_fees: &'a mut Decimal,
+    fills: &'a mut Vec<SimulatedFill>,
     execution: ExecutionModel,
+}
+
+fn execute_exit(
+    position: &mut Position,
+    request: ExitRequest<'_>,
 ) -> Result<Option<CompletedTrade>, BacktestError> {
+    let ExitRequest {
+        timestamp_ms,
+        reference_price,
+        phase,
+        reason,
+        remaining_capacity,
+        cash,
+        total_fees,
+        fills,
+        execution,
+    } = request;
     let quantity = min_decimal(position.remaining_quantity, *remaining_capacity)?;
     if !quantity.is_positive() {
         return Ok(None);
@@ -1334,8 +1352,10 @@ mod tests {
     }
 
     fn config() -> BacktestConfig {
-        let mut strategy_config = StrategyConfig::default();
-        strategy_config.bar_interval_ms = 60_000;
+        let strategy_config = StrategyConfig {
+            bar_interval_ms: 60_000,
+            ..StrategyConfig::default()
+        };
         BacktestConfig {
             strategy: BaselineStrategy::Breakout,
             strategy_config,
@@ -1426,8 +1446,10 @@ mod tests {
 
     #[test]
     fn walk_forward_uses_distinct_test_windows() {
-        let mut strategy_config = StrategyConfig::default();
-        strategy_config.bar_interval_ms = 60_000;
+        let strategy_config = StrategyConfig {
+            bar_interval_ms: 60_000,
+            ..StrategyConfig::default()
+        };
         let mut cfg = config();
         cfg.strategy_config = strategy_config;
         let data = dataset();
