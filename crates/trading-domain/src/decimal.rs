@@ -32,7 +32,10 @@ impl Decimal {
     }
 
     pub const fn zero() -> Self {
-        Self { coefficient: 0, scale: 0 }
+        Self {
+            coefficient: 0,
+            scale: 0,
+        }
     }
 
     pub const fn coefficient(self) -> i128 {
@@ -71,7 +74,9 @@ impl Decimal {
 
     /// Multiply and round at the requested scale using half-away-from-zero.
     pub fn checked_mul_to_scale(self, other: Self, output_scale: u32) -> Option<Self> {
-        if output_scale > Self::MAX_SCALE { return None; }
+        if output_scale > Self::MAX_SCALE {
+            return None;
+        }
         let coefficient = self.coefficient.checked_mul(other.coefficient)?;
         let product_scale = self.scale.checked_add(other.scale)?;
         let coefficient = if product_scale > output_scale {
@@ -87,41 +92,59 @@ impl Decimal {
 
     /// Divide and round at the requested scale using half-away-from-zero.
     pub fn checked_div_to_scale(self, other: Self, output_scale: u32) -> Option<Self> {
-        if output_scale > Self::MAX_SCALE || other.coefficient == 0 { return None; }
+        if output_scale > Self::MAX_SCALE || other.coefficient == 0 {
+            return None;
+        }
         let exponent = i64::from(other.scale)
             .checked_add(i64::from(output_scale))?
             .checked_sub(i64::from(self.scale))?;
         let (numerator, denominator) = if exponent >= 0 {
             (
-                self.coefficient.checked_mul(Self::power_of_ten(u32::try_from(exponent).ok()?)?)?,
+                self.coefficient
+                    .checked_mul(Self::power_of_ten(u32::try_from(exponent).ok()?)?)?,
                 other.coefficient,
             )
         } else {
             (
                 self.coefficient,
-                other.coefficient.checked_mul(Self::power_of_ten(u32::try_from(exponent.checked_neg()?).ok()?)?)?,
+                other.coefficient.checked_mul(Self::power_of_ten(
+                    u32::try_from(exponent.checked_neg()?).ok()?,
+                )?)?,
             )
         };
-        Self::new(Self::round_div_half_away_from_zero(numerator, denominator)?, output_scale).ok()
+        Self::new(
+            Self::round_div_half_away_from_zero(numerator, denominator)?,
+            output_scale,
+        )
+        .ok()
     }
 
     /// Square root rounded to the nearest output unit; negative inputs fail.
     pub fn checked_sqrt_to_scale(self, output_scale: u32) -> Option<Self> {
-        if self.coefficient < 0 || output_scale > Self::MAX_SCALE { return None; }
-        if self.coefficient == 0 { return Some(Self::zero()); }
+        if self.coefficient < 0 || output_scale > Self::MAX_SCALE {
+            return None;
+        }
+        if self.coefficient == 0 {
+            return Some(Self::zero());
+        }
 
-        let exponent = i64::from(output_scale).checked_mul(2)?
+        let exponent = i64::from(output_scale)
+            .checked_mul(2)?
             .checked_sub(i64::from(self.scale))?;
         let (numerator, denominator) = if exponent >= 0 {
             (
-                u128::try_from(self.coefficient).ok()?
-                    .checked_mul(u128::try_from(Self::power_of_ten(u32::try_from(exponent).ok()?)?).ok()?)?,
+                u128::try_from(self.coefficient).ok()?.checked_mul(
+                    u128::try_from(Self::power_of_ten(u32::try_from(exponent).ok()?)?).ok()?,
+                )?,
                 1_u128,
             )
         } else {
             (
                 u128::try_from(self.coefficient).ok()?,
-                u128::try_from(Self::power_of_ten(u32::try_from(exponent.checked_neg()?).ok()?)?).ok()?,
+                u128::try_from(Self::power_of_ten(
+                    u32::try_from(exponent.checked_neg()?).ok()?,
+                )?)
+                .ok()?,
             )
         };
 
@@ -131,26 +154,34 @@ impl Decimal {
         let midpoint_floor = lower_square.checked_add(root)?;
         let remainder = numerator % denominator;
         let quarter = denominator / 4 + u128::from(denominator % 4 != 0);
-        let round_up = radicand > midpoint_floor
-            || (radicand == midpoint_floor && remainder >= quarter);
+        let round_up =
+            radicand > midpoint_floor || (radicand == midpoint_floor && remainder >= quarter);
         let rounded = if round_up { root.checked_add(1)? } else { root };
         Self::new(i128::try_from(rounded).ok()?, output_scale).ok()
     }
 
     fn round_div_half_away_from_zero(numerator: i128, denominator: i128) -> Option<i128> {
-        if denominator == 0 { return None; }
+        if denominator == 0 {
+            return None;
+        }
         let quotient = numerator.checked_div(denominator)?;
         let remainder = numerator.checked_rem(denominator)?;
-        if remainder == 0 { return Some(quotient); }
+        if remainder == 0 {
+            return Some(quotient);
+        }
         let remainder_abs = remainder.unsigned_abs();
         let denominator_abs = denominator.unsigned_abs();
-        if remainder_abs < denominator_abs - remainder_abs { return Some(quotient); }
+        if remainder_abs < denominator_abs - remainder_abs {
+            return Some(quotient);
+        }
         let negative = (numerator < 0) ^ (denominator < 0);
         quotient.checked_add(if negative { -1 } else { 1 })
     }
 
     fn integer_sqrt(value: u128) -> u128 {
-        if value < 2 { return value; }
+        if value < 2 {
+            return value;
+        }
         let mut current = value;
         let mut next = current / 2;
         while next < current {
@@ -192,7 +223,7 @@ impl FromStr for Decimal {
         // JSON floating-point tokens may be serialized in exponent notation.
         // Parse the exponent as an integer and adjust coefficient/scale directly;
         // never convert through f32/f64.
-        let (mantissa, exponent) = match text.find(|character| matches!(character, 'e' | 'E')) {
+        let (mantissa, exponent) = match text.find(['e', 'E']) {
             Some(index) => {
                 let exponent = text[index + 1..]
                     .parse::<i64>()
@@ -217,8 +248,8 @@ impl FromStr for Decimal {
             return Err(DecimalError::InvalidSyntax);
         }
 
-        let fractional_len = i64::try_from(fractional.len())
-            .map_err(|_| DecimalError::ScaleOutOfRange)?;
+        let fractional_len =
+            i64::try_from(fractional.len()).map_err(|_| DecimalError::ScaleOutOfRange)?;
         let mut scale = fractional_len
             .checked_sub(exponent)
             .ok_or(DecimalError::ScaleOutOfRange)?;
@@ -234,7 +265,9 @@ impl FromStr for Decimal {
         if scale < 0 {
             let power = u32::try_from(-scale).map_err(|_| DecimalError::Overflow)?;
             let factor = Self::power_of_ten(power).ok_or(DecimalError::Overflow)?;
-            coefficient = coefficient.checked_mul(factor).ok_or(DecimalError::Overflow)?;
+            coefficient = coefficient
+                .checked_mul(factor)
+                .ok_or(DecimalError::Overflow)?;
             scale = 0;
         }
 
@@ -286,22 +319,46 @@ mod tests {
 
     #[test]
     fn parses_and_formats_exact_decimal_strings() {
-        assert_eq!(Decimal::from_str("123.4500").expect("valid"), Decimal::from_str("123.45").expect("valid"));
-        assert_eq!(Decimal::from_str("-0.007").expect("valid").to_string(), "-0.007");
-        assert_eq!(Decimal::from_str("0.00000000").expect("valid").to_string(), "0");
+        assert_eq!(
+            Decimal::from_str("123.4500").expect("valid"),
+            Decimal::from_str("123.45").expect("valid")
+        );
+        assert_eq!(
+            Decimal::from_str("-0.007").expect("valid").to_string(),
+            "-0.007"
+        );
+        assert_eq!(
+            Decimal::from_str("0.00000000").expect("valid").to_string(),
+            "0"
+        );
     }
 
     #[test]
     fn parses_json_exponent_notation_without_float_conversion() {
-        assert_eq!(Decimal::from_str("1e-8").expect("valid").to_string(), "0.00000001");
-        assert_eq!(Decimal::from_str("1.25E+2").expect("valid").to_string(), "125");
-        assert_eq!(Decimal::from_str("1.2300e-3").expect("valid").to_string(), "0.00123");
-        assert_eq!(Decimal::from_str("-2.5e1").expect("valid").to_string(), "-25");
+        assert_eq!(
+            Decimal::from_str("1e-8").expect("valid").to_string(),
+            "0.00000001"
+        );
+        assert_eq!(
+            Decimal::from_str("1.25E+2").expect("valid").to_string(),
+            "125"
+        );
+        assert_eq!(
+            Decimal::from_str("1.2300e-3").expect("valid").to_string(),
+            "0.00123"
+        );
+        assert_eq!(
+            Decimal::from_str("-2.5e1").expect("valid").to_string(),
+            "-25"
+        );
     }
 
     #[test]
     fn rejects_invalid_exponents_and_characters() {
-        assert_eq!(Decimal::from_str("1e-19"), Err(DecimalError::ScaleOutOfRange));
+        assert_eq!(
+            Decimal::from_str("1e-19"),
+            Err(DecimalError::ScaleOutOfRange)
+        );
         assert_eq!(Decimal::from_str("1.2e+"), Err(DecimalError::InvalidSyntax));
         assert_eq!(Decimal::from_str("1.2.3"), Err(DecimalError::InvalidSyntax));
         assert_eq!(Decimal::from_str("abc"), Err(DecimalError::InvalidSyntax));
@@ -309,7 +366,10 @@ mod tests {
 
     #[test]
     fn rejects_scale_above_supported_precision() {
-        assert_eq!(Decimal::from_str("0.0000000000000000001"), Err(DecimalError::ScaleOutOfRange));
+        assert_eq!(
+            Decimal::from_str("0.0000000000000000001"),
+            Err(DecimalError::ScaleOutOfRange)
+        );
     }
 
     #[test]
@@ -323,34 +383,52 @@ mod tests {
     fn adds_values_without_binary_float_rounding() {
         let left = Decimal::new(123, 2).expect("valid scale");
         let right = Decimal::new(7, 2).expect("valid scale");
-        assert_eq!(left.checked_add(right).expect("no overflow").to_string(), "1.3");
+        assert_eq!(
+            left.checked_add(right).expect("no overflow").to_string(),
+            "1.3"
+        );
     }
     #[test]
     fn checked_mul_div_and_sqrt_are_exact_to_requested_scale() {
         assert_eq!(
-            Decimal::from_str("1.2345").expect("a")
+            Decimal::from_str("1.2345")
+                .expect("a")
                 .checked_mul_to_scale(Decimal::from_str("2.5").expect("b"), 8)
-                .expect("product").to_string(),
+                .expect("product")
+                .to_string(),
             "3.08625"
         );
         assert_eq!(
-            Decimal::new(1, 0).expect("one")
+            Decimal::new(1, 0)
+                .expect("one")
                 .checked_div_to_scale(Decimal::new(3, 0).expect("three"), 6)
-                .expect("third").to_string(),
+                .expect("third")
+                .to_string(),
             "0.333333"
         );
         assert_eq!(
-            Decimal::new(2, 0).expect("two")
-                .checked_sqrt_to_scale(6).expect("root").to_string(),
+            Decimal::new(2, 0)
+                .expect("two")
+                .checked_sqrt_to_scale(6)
+                .expect("root")
+                .to_string(),
             "1.414214"
         );
     }
 
     #[test]
     fn checked_arithmetic_rejects_zero_division_and_negative_sqrt() {
-        assert!(Decimal::new(1, 0).expect("one")
-            .checked_div_to_scale(Decimal::zero(), 8).is_none());
-        assert!(Decimal::new(-1, 0).expect("negative")
-            .checked_sqrt_to_scale(6).is_none());
+        assert!(
+            Decimal::new(1, 0)
+                .expect("one")
+                .checked_div_to_scale(Decimal::zero(), 8)
+                .is_none()
+        );
+        assert!(
+            Decimal::new(-1, 0)
+                .expect("negative")
+                .checked_sqrt_to_scale(6)
+                .is_none()
+        );
     }
 }
