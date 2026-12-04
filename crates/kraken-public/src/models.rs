@@ -141,6 +141,8 @@ pub enum TickerEventKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TickerUpdate {
     pub symbol: String,
+    /// Kraken-provided RFC3339 market-data timestamp when present.
+    pub source_timestamp: Option<String>,
     pub event_kind: TickerEventKind,
     pub bid: Option<Decimal>,
     pub bid_quantity: Option<Decimal>,

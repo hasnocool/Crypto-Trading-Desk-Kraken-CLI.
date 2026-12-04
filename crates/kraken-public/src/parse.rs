@@ -191,6 +191,7 @@ pub(crate) fn parse_websocket_ticker(
     };
     Ok(Some(TickerUpdate {
         symbol: symbol.to_owned(),
+        source_timestamp: data.get("timestamp").and_then(Value::as_str).map(ToOwned::to_owned),
         event_kind,
         bid: optional_decimal(data, "bid")?,
         bid_quantity: optional_decimal(data, "bid_qty")?,
@@ -282,7 +283,7 @@ mod tests {
         let message = json!({
             "channel": "ticker", "type": "snapshot",
             "data": [{
-                "symbol": "BTC/USD", "bid": 100.125, "bid_qty": 1.25,
+                "symbol": "BTC/USD", "timestamp": "2026-12-04T00:00:00.000000Z", "bid": 100.125, "bid_qty": 1.25,
                 "ask": 100.250, "ask_qty": 2.5, "last": 100.2,
                 "volume": 125.1, "vwap": 99.9, "low": 90.0, "high": 110.0,
                 "change": 0.2, "change_pct": 0.2
