@@ -4,11 +4,11 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 2 — Deterministic analytics and strategy baselines
-- Status: Milestone 1 verified locally (see its branch TODO); Milestone 2 repaired and verified locally (Draft PR #3)
+- Current milestone: 3 — Historical backtesting and replay
+- Status: Milestones 1 and 2 verified locally; Milestone 3 repaired and verified locally (Draft PR #4)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
-- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 45 workspace tests). Repairs applied on this branch: restored the `desk market analyze` command accidentally dropped during conflict resolution, fixed DecimalError to implement std::error::Error for thiserror 2.0, built the REST query string on the URL for reqwest 0.13, deduplicated the analytics scale constant, replaced silent zero-fallback risk defaults with exact constants, preserved typed snapshot/candidate validation causes in StrategyError, made VWAP skip zero-volume windows instead of failing, and added deterministic property and timestamp-alignment tests.
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 66 workspace tests). Repairs on this branch: restored the CLI analyze/backtest commands accidentally dropped during conflict resolution, fixed the two failing tests (gap fixture created a duplicate timestamp; collision fixtures drove the ATR stop negative), compiled against pinned reqwest 0.13/thiserror 2.0, satisfied current Clippy lints, refactored `execute_exit` to a bundled request struct, made the buy-and-hold benchmark pay the same adjusted prices as the strategy path, bound walk-forward test windows from overlapping, derived the manifest hash venue from the instrument instead of a hardcoded string, removed the false early-timestamp rejection, recorded the unattempted final-bar candidate as an expired order, and added look-ahead-invariance, open-position, sensitivity and gap tests.
 - Lockfile status: regenerated and committed on the Rust-enabled host
 
 ## Milestone 0 — Project foundation and contracts
@@ -77,9 +77,9 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ### Remaining before Milestone 2 can be marked complete
 
-- [x] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
-- [x] Regenerate and commit Cargo.lock after dependency resolution.
-- [x] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding (deterministic seeded tests; no new test dependency).
+- [ ] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
+- [ ] Regenerate and commit Cargo.lock after dependency resolution.
+- [ ] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding.
 - [ ] Add CLI/service integration fixtures for each REST interval and the final in-progress candle exclusion.
 - [ ] Freeze historical datasets and compare each baseline with no-trade and appropriate benchmarks after fee/spread/slippage assumptions.
 - [ ] Add immutable strategy configuration manifests and reproducible experiment result records.
@@ -87,11 +87,30 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Milestone 3 — Historical backtesting and replay
 
-- [ ] Define frozen-dataset manifest and integrity hashes.
-- [ ] Implement chronological train/validation/test splits and event-driven replay.
-- [ ] Model venue fees, spread, slippage, tick sizes, partial fills and unfilled orders.
-- [ ] Add walk-forward, sensitivity and benchmark reports.
-- [ ] Add leakage/look-ahead tests and reproducibility checks.
+### Implemented scaffold on feat/milestone-3-backtesting-replay; verification pending
+
+- [x] Add strict bounded OHLCV CSV ingestion with exact Decimal parsing.
+- [x] Freeze canonical OHLCV datasets with versioned SHA-256 manifests and integrity rechecks.
+- [x] Reject malformed OHLC, irregular intervals, missing bars and non-monotonic timestamps.
+- [x] Add non-overlapping chronological train/validation/test splits.
+- [x] Add expanding-history walk-forward windows; pre-test bars are indicators-only warm-up.
+- [x] Add next-candle-open entry after a completed-candle signal; no same-close fills.
+- [x] Model explicit fees, adverse half-spread, slippage, tick rounding and per-candle volume participation.
+- [x] Model partial entry, partial exit, unfilled orders and pending exits.
+- [x] Resolve same-candle stop/target ambiguity conservatively using stop-first ordering.
+- [x] Add equity, return, drawdown, win-rate, profit-factor, fee and buy-and-hold benchmark reporting.
+- [x] Add bounded parameter-sensitivity execution and deterministic experiment IDs.
+- [x] Add stable line-oriented report export and local-only `desk backtest` CLI.
+
+### Remaining before Milestone 3 can be marked complete
+
+- [x] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
+- [x] Refresh and commit Cargo.lock after dependency resolution.
+- [x] Audit no-look-ahead (invariance test), gap handling, partial fills, pending exits, open end-of-data positions and walk-forward windows.
+- [ ] Add property tests for tick rounding, quantity capacity, fee math, cash conservation and P&L reconciliation.
+- [ ] Add independently sourced frozen Kraken historical datasets and verify their manifests/hashes.
+- [ ] Compare every baseline with no-trade and buy-and-hold after costs; report sample sizes, drawdown and uncertainty.
+- [ ] Keep the bar-volume model explicitly labeled as an approximation, not actual exchange fill evidence.
 
 ## Milestone 4 — Specialist AI research team
 

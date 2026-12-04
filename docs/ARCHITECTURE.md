@@ -2,7 +2,7 @@
 
 ## Current scope
 
-Milestone 0 established the domain-first workspace and paper-only safety contracts. Milestone 1 adds a read-only Kraken public market-data crate and CLI commands. Milestone 2 adds pure exact-decimal analytics and research-only strategy baselines. No private account adapter, live execution implementation, agent runtime, database, HTTP server or dashboard exists yet.
+Milestone 0 established the domain-first workspace and paper-only safety contracts. Milestone 1 adds a read-only Kraken public market-data crate and CLI commands. Milestone 2 adds pure exact-decimal analytics and research-only strategy baselines. Milestone 3 adds frozen historical datasets, deterministic event-driven backtesting and reproducible research reports. No private account adapter, live execution implementation, agent runtime, database, HTTP server or dashboard exists yet.
 
 ## Workspace responsibilities
 
@@ -11,6 +11,7 @@ Milestone 0 established the domain-first workspace and paper-only safety contrac
 - desk-cli: operator-facing commands and health/mode presentation.
 - trading-analytics: pure exact-decimal OHLCV indicators; no I/O or wall-clock access.
 - trading-strategy: deterministic baseline rules and snapshot-linked research candidates; no order authorization or execution.
+- trading-backtest: strict local OHLCV ingestion, canonical dataset manifests, replay, simulated fills and research reports; no exchange connectivity or order API.
 
 The kraken-public crate has no credential type, signing function, private route, account method or order method.
 
@@ -22,6 +23,8 @@ The kraken-public crate has no credential type, signing function, private route,
 4. trading-strategy receives completed bars, a validated MarketSnapshot, an explicit evaluation timestamp and versioned configuration.
 5. It rejects stale snapshots/series and emits either NoTrade or a long-only TradeCandidate proposal linked to the exact snapshot ID.
 6. Candidate output is research-only; deterministic risk code in a later milestone is the only paper-order authorization boundary.
+7. trading-backtest evaluates only completed bars, creates candidate snapshots at each historical close, and schedules entry no earlier than the following bar open.
+8. The simulator applies explicit costs, tick rounding and per-bar volume caps, and writes a stable report tied to the frozen dataset hash and experiment ID.
 
 Indicator calculations use at most 12-decimal output precision (trailing zeros are normalized away) and documented half-away-from-zero rounding. Return volatility is not annualized; timeframe-dependent annualization remains the caller's responsibility.
 
@@ -47,7 +50,7 @@ A future live-execution adapter must be separate from kraken-public. It requires
 
 One shared KrakenPublicClient per process shares one async rate limiter across its clones. The default REST spacing is 1.1 seconds. Do not create a client per symbol or agent. Use public WebSocket subscriptions for ongoing updates rather than REST polling storms.
 
-All runtime network, database and subprocess I/O must be async and non-blocking. Use explicit timeouts, cancellation, bounded queues, bounded task sets and backpressure. CPU-heavy backtests and batch analytics must run on a bounded worker pool.
+All runtime network, database and subprocess I/O must be async and non-blocking. Use explicit timeouts, cancellation, bounded queues, bounded task sets and backpressure. CPU-heavy backtests and batch analytics must run on a bounded worker pool. The backtest crate itself performs no network or file I/O.
 
 ## WebSocket lifecycle
 
