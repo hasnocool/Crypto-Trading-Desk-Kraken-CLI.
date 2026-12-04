@@ -39,6 +39,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Add shared asynchronous public REST request pacing with a conservative 1.1-second cadence.
 - [x] Add request timeout, bounded response size and typed HTTP/API/rate-limit errors.
 - [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing, preserving Kraken's RFC3339 source timestamp.
+- [ ] Add public WebSocket v2 instrument-channel catalogue parsing so the watchlist can be validated against Kraken's authoritative v2 symbols.
 - [x] Add a 12-second connection timeout and client ping every 45 seconds; application layer owns reconnect and resubscribe.
 - [x] Add CLI commands for pair catalogue, ticker, OHLC and order-book reads.
 - [x] Add parser fixtures and an HTTP mock test asserting no API-Key/API-Sign headers.

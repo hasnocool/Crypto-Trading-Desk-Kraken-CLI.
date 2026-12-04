@@ -23,9 +23,9 @@ Every method is rooted under /0/public/. There are no account, balance, private 
 
 ## Pair naming
 
-Kraken legacy REST endpoints commonly use aliases such as XBTUSD. The CLI accepts XBTUSD and slash-separated XBT/USD. BTC/USD is accepted as a convenience input and normalized to XBTUSD for REST requests. WebSocket v2 uses slash-separated symbols such as BTC/USD or XBT/USD.
+Kraken legacy REST endpoints commonly use aliases such as XBTUSD. The CLI accepts XBTUSD and slash-separated XBT/USD. BTC/USD is accepted as a convenience input and normalized to XBTUSD for REST requests.
 
-Use the AssetPairs catalogue as the source of truth for pair_key, altname and wsname mapping. Do not assume these names are interchangeable.
+Use the public REST AssetPairs catalogue to resolve REST pair_key and altname values. Its wsname field is a legacy WebSocket v1 symbol and must not be treated as the authoritative WebSocket v2 symbol. Kraken's public WebSocket v2 instrument channel provides the exact supported v2 pair symbols (for example BTC/USD). This branch's ticker stream accepts configured v2 symbols, but a dedicated instrument-channel catalogue helper remains a TODO. Never infer a v2 symbol by copying wsname.
 
 ## OHLC limitations
 

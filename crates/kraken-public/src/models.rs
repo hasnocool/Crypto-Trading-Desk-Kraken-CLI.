@@ -52,6 +52,7 @@ impl std::str::FromStr for OhlcInterval {
 pub struct AssetPair {
     pub pair_key: String,
     pub alt_name: Option<String>,
+    /// AssetPairs.wsname is the legacy WebSocket v1 display symbol, not the v2 symbol catalogue.
     pub websocket_name: Option<String>,
     pub base_asset: String,
     pub quote_asset: String,

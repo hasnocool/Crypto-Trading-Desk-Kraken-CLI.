@@ -236,7 +236,7 @@ The Rust crate kraken-public implements these calls with async reqwest, exact de
 
 ### Pair names and catalogue
 
-Kraken REST aliases and WebSocket symbols differ. Use AssetPairs metadata as the canonical mapping source; do not assume pair keys, altname and wsname are interchangeable. The CLI accepts BTC/USD for convenience and maps it to the legacy REST XBTUSD alias.
+Kraken REST aliases and WebSocket symbols differ. Use AssetPairs for REST pair_key and altname values; its wsname field is for legacy WebSocket v1 and is not the authoritative v2 symbol list. Kraken's public WebSocket v2 instrument channel provides the exact supported v2 symbols. The ticker client accepts configured v2 symbols; a typed instrument-channel catalogue helper remains a Milestone 1 follow-up. The CLI accepts BTC/USD and maps it to the legacy REST XBTUSD alias.
 
 ### Public REST rate limits
 
