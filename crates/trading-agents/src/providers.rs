@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use thiserror::Error;
 use url::Url;
 
-use crate::contracts::response_json_schema;
 
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 1_048_576;
 
@@ -368,19 +367,26 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
             "thought" => {}
             // Any tool call or tool result is blocked, including built-in
             // tools. The adapter never executes returned calls/results.
+            // This list mirrors the documented Interaction API Step types;
+            // unknown types fall through to the fail-closed rejection below.
             "function_call"
             | "function_result"
             | "code_execution_call"
-            | "google_search_call"
+            | "code_execution_result"
+            | "file_search_call"
+            | "file_search_result"
             | "google_maps_call"
-            | "url_context_call"
-            | "tool_search_call"
-            | "remote_mcp_call"
-            | "computer_use_call"
+            | "google_maps_result"
+            | "google_search_call"
+            | "google_search_result"
+            | "mcp_server_tool_call"
+            | "mcp_server_tool_result"
             | "processing_call"
             | "processing_result"
-            | "mcp_tool_call"
-            | "mcp_tool_result" => tool_calls_returned = true,
+            | "tool_search_call"
+            | "tool_search_result"
+            | "url_context_call"
+            | "url_context_result" => tool_calls_returned = true,
             _ => unsupported_content_returned = true,
         }
     }
@@ -403,10 +409,9 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
             output_tokens,
         },
         provider_status: status.to_owned(),
-        finish_reason: value
-            .get("finish_reason")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        // The Interaction API resource has no finish_reason field; the
+        // interaction status plus reported usage carry the truncation signal.
+        finish_reason: None,
         tool_calls_returned,
         unsupported_content_returned,
         provider_reported_model_id: value
@@ -477,6 +482,8 @@ fn valid_model_id(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use super::{
         GeminiProvider, LlamaCppProvider, ModelProvider, ProviderError, ProviderRequest,
         gemini_interaction_body, parse_chat_completion_response, parse_gemini_interaction_response,
@@ -509,7 +516,9 @@ mod tests {
         );
         assert!(schema["properties"]["evidence"].get("maxItems").is_none());
         assert!(schema["properties"]["thesis"].get("maxLength").is_none());
-        assert!(crate::response_json_schema()["properties"]["evidence"]["maxItems"].is_some());
+        assert!(crate::response_json_schema()["properties"]["evidence"]
+            .get("maxItems")
+            .is_some());
         assert!(crate::response_json_schema()["additionalProperties"].is_boolean());
     }
 
@@ -533,10 +542,10 @@ mod tests {
 
     #[test]
     fn gemini_provider_debug_redacts_api_key() {
-        let provider = super::GeminiProvider::new("secret-test-key", Duration::from_secs(1))
+        let provider = super::GeminiProvider::new("fake-key-never-a-real-credential", Duration::from_secs(1))
             .expect("provider");
         let debug = format!("{provider:?}");
-        assert!(!debug.contains("secret-test-key"));
+        assert!(!debug.contains("fake-key-never-a-real-credential"));
         assert!(debug.contains("[REDACTED]"));
     }
 
@@ -554,14 +563,14 @@ mod tests {
     async fn gemini_http_contract_sends_stateless_schema_and_header_key() {
         let server = MockServer::start().await;
         let mut provider =
-            GeminiProvider::new("test-gemini-key", Duration::from_secs(3)).expect("provider");
+            GeminiProvider::new("fake-gemini-key-never-a-real-credential", Duration::from_secs(3)).expect("provider");
         provider.endpoint =
             Url::parse(&format!("{}/v1beta/interactions", server.uri())).expect("mock endpoint");
         let request = provider_request("gemini-flash-latest");
         let expected_body = gemini_interaction_body(&request);
         Mock::given(method("POST"))
             .and(path("/v1beta/interactions"))
-            .and(header("x-goog-api-key", "test-gemini-key"))
+            .and(header("x-goog-api-key", "fake-gemini-key-never-a-real-credential"))
             .and(header("content-type", "application/json"))
             .and(body_json(expected_body.clone()))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -654,7 +663,7 @@ mod tests {
     async fn gemini_provider_rejects_http_errors_oversized_bodies_and_redirects() {
         let server = MockServer::start().await;
         let mut provider =
-            GeminiProvider::new("test-key", Duration::from_secs(3)).expect("provider");
+            GeminiProvider::new("fake-llama-key-never-a-real-credential", Duration::from_secs(3)).expect("provider");
         provider.endpoint =
             Url::parse(&format!("{}/v1beta/interactions", server.uri())).expect("mock endpoint");
         let request = provider_request("gemini-flash-latest");

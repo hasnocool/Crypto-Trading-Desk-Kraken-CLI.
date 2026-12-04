@@ -458,8 +458,8 @@ mod tests {
     use serde_json::json;
 
     use crate::contracts::{
-        AGENT_SCHEMA_VERSION, AgentSpec, EvidenceItem, ModelPricing, ResearchBudget, ResearchInput,
-        SpecialistRole,
+        AGENT_SCHEMA_VERSION, AgentFailure, AgentSpec, EvidenceItem, ModelPricing, ResearchBudget,
+        ResearchInput, SpecialistRole, SummaryStance,
     };
     use crate::providers::{
         ModelProvider, ProviderError, ProviderRequest, ProviderResponse, ProviderUsage,
@@ -538,12 +538,16 @@ mod tests {
         }
     }
 
+    // The conservative preflight counts the full system prompt, the user
+    // prompt and the re-serialized JSON schema as an upper bound on input
+    // tokens (~2.9 KiB for this fixture), so the fixture budget must exceed
+    // that estimate. Operators must size real budgets the same way.
     fn spec(role: SpecialistRole) -> AgentSpec {
         AgentSpec {
             role,
             model_id: "fixture-model".to_owned(),
             prompt_version: "agent-v1".to_owned(),
-            max_input_tokens: 2_000,
+            max_input_tokens: 4_000,
             max_output_tokens: 256,
             pricing: ModelPricing {
                 input_micro_usd_per_million: 100_000,
