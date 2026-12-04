@@ -3,7 +3,7 @@
 **Repository:** `hasnocool/Crypto-Trading-Desk-Kraken-CLI.`  
 **Plan date:** 2026-12-04  
 **Implementation branch:** `feat/milestone-2-deterministic-analytics`  
-**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2)  
+**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2) · [Milestone 2 Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3)  
 **Status:** Milestone 1 public adapter scaffold and Milestone 2 analytics/strategy scaffold committed on stacked branches; Rust checks, lockfile generation and live Kraken verification pending  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
