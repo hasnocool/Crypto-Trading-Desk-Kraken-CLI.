@@ -1,12 +1,11 @@
 use std::cmp::Ordering;
 
 use trading_analytics::{
-    ANALYTICS_SCALE, IndicatorError, OhlcvBar, average_true_range, bollinger_bands,
-    exponential_moving_average, relative_strength_index, validate_bars,
+    IndicatorError, OhlcvBar, average_true_range, bollinger_bands, exponential_moving_average,
+    relative_strength_index, validate_bars,
 };
 use trading_domain::{
-    CandidateError, CandidateId, CandidateSide, DataQuality, Decimal, MarketSnapshot,
-    MarketSnapshotError, StrategyId, TradeCandidate,
+    CandidateId, CandidateSide, DataQuality, Decimal, MarketSnapshot, StrategyId, TradeCandidate,
 };
 
 const STRATEGY_VERSION: &str = "1.0.0";
@@ -52,22 +51,6 @@ pub struct StrategyConfig {
     pub bar_interval_ms: i64,
     pub max_bar_age_intervals: u16,
 }
-// Exact decimal constants for risk defaults. These inputs are compile-time
-// constants that cannot fail scale validation, so there is no silent zero
-// fallback at runtime.
-const STOP_ATR_MULTIPLIER: Decimal = match Decimal::new(2, 0) {
-    Ok(value) => value,
-    Err(_) => Decimal::zero(),
-};
-const REWARD_RISK_MULTIPLIER: Decimal = match Decimal::new(2, 0) {
-    Ok(value) => value,
-    Err(_) => Decimal::zero(),
-};
-const BREAKOUT_VOLUME_MULTIPLIER: Decimal = match Decimal::new(15, 1) {
-    Ok(value) => value,
-    Err(_) => Decimal::zero(),
-};
-
 impl Default for StrategyConfig {
     fn default() -> Self {
         Self {
@@ -77,9 +60,9 @@ impl Default for StrategyConfig {
             atr_period: 14,
             bollinger_period: 20,
             breakout_lookback: 20,
-            stop_atr_multiplier: STOP_ATR_MULTIPLIER,
-            reward_risk_multiple: REWARD_RISK_MULTIPLIER,
-            breakout_volume_multiple: BREAKOUT_VOLUME_MULTIPLIER,
+            stop_atr_multiplier: Decimal::new(2, 0).unwrap_or(Decimal::zero()),
+            reward_risk_multiple: Decimal::new(2, 0).unwrap_or(Decimal::zero()),
+            breakout_volume_multiple: Decimal::new(15, 1).unwrap_or(Decimal::zero()),
             candidate_ttl_ms: 60_000,
             max_snapshot_age_ms: 15_000,
             bar_interval_ms: 60_000,
@@ -124,10 +107,6 @@ pub enum StrategyError {
     InvalidConfiguration,
     CandidateConstructionFailed,
     Indicator(IndicatorError),
-    /// A market snapshot failed domain validation; the cause is preserved.
-    InvalidSnapshotDetail(MarketSnapshotError),
-    /// A constructed candidate failed domain validation; the cause is preserved.
-    InvalidCandidateDetail(CandidateError),
 }
 impl From<IndicatorError> for StrategyError {
     fn from(value: IndicatorError) -> Self {
@@ -151,7 +130,7 @@ fn sub(a: Decimal, b: Decimal) -> Result<Decimal, StrategyError> {
         .ok_or(StrategyError::CandidateConstructionFailed)
 }
 fn mul(a: Decimal, b: Decimal) -> Result<Decimal, StrategyError> {
-    a.checked_mul_to_scale(b, ANALYTICS_SCALE)
+    a.checked_mul_to_scale(b, 12)
         .ok_or(StrategyError::CandidateConstructionFailed)
 }
 fn latest<T: Copy>(items: &[T]) -> Result<T, StrategyError> {
@@ -170,7 +149,7 @@ fn validate_context(
     validate_bars(bars)?;
     snapshot
         .validate()
-        .map_err(StrategyError::InvalidSnapshotDetail)?;
+        .map_err(|_| StrategyError::InvalidSnapshot)?;
     if now_ms < 0
         || config.candidate_ttl_ms <= 0
         || config.max_snapshot_age_ms <= 0
@@ -262,7 +241,7 @@ fn build_candidate(
     };
     candidate
         .validate()
-        .map_err(StrategyError::InvalidCandidateDetail)?;
+        .map_err(|_| StrategyError::CandidateConstructionFailed)?;
     Ok(candidate)
 }
 

@@ -16,6 +16,7 @@ use trading_backtest::{
     render_report_text, run_backtest,
 };
 use trading_domain::{Decimal, ExecutionMode, InstrumentId, Venue};
+use trading_paper::{PaperJournalStore, PaperLedger};
 use trading_strategy::{BaselineStrategy, StrategyConfig, StrategyError, evaluate_baseline};
 
 #[tokio::main]
@@ -44,10 +45,12 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
             println!("public market data: available without credentials");
             println!("authenticated routes: not configured");
             println!("agent orchestration: disabled");
-            println!("order execution: not implemented");
+            println!("local paper portfolio: available");
+            println!("live trading: unavailable in this build");
         }
         Some("market") => market_command(&args[1..]).await?,
         Some("backtest") => backtest_command(&args[1..]).await?,
+        Some("paper") => paper_command(&args[1..]).await?,
         Some("help") | None => print_help(),
         Some(other) => {
             return Err(
@@ -445,6 +448,131 @@ async fn market_analyze(
     Ok(())
 }
 
+async fn paper_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let action = args.first().map(String::as_str).ok_or_else(|| Error::new(
+        ErrorKind::InvalidInput,
+        "usage: desk paper <init|status|pause|resume|kill> <journal-path> [starting-cash|reason]",
+    ))?;
+    let path = args.get(1).ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "paper command requires a journal path",
+        )
+    })?;
+    let store = PaperJournalStore::new(path);
+
+    match action {
+        "init" => {
+            if args.len() != 3 {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk paper init <journal-path> <starting-cash>",
+                ).into());
+            }
+            if store.load().await?.is_some() {
+                return Err(Error::new(
+                    ErrorKind::AlreadyExists, "paper journal already contains a portfolio",
+                ).into());
+            }
+            let cash = Decimal::from_str(&args[2])
+                .map_err(|_| Error::new(ErrorKind::InvalidInput, "invalid starting-cash decimal"))?;
+            let now_ms = current_time_ms()?;
+            let ledger = PaperLedger::new(cash, now_ms)?;
+            store.save(&ledger).await?;
+            println!("Created local paper portfolio (simulated funds only)");
+            println!("starting_cash: {}", ledger.starting_cash());
+            println!("journal: {}", store.path().display());
+        }
+        "status" => {
+            if args.len() != 2 {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput, "usage: desk paper status <journal-path>"
+                ).into());
+            }
+            let ledger = store.load().await?.ok_or_else(|| Error::new(
+                ErrorKind::NotFound, "paper journal not found; initialize it first"
+            ))?;
+            let equity = ledger.equity()?;
+            println!("LOCAL PAPER PORTFOLIO — SIMULATED ONLY");
+            println!("starting_cash: {}", ledger.starting_cash());
+            println!("cash: {}", ledger.cash());
+            println!("equity: {}", equity);
+            println!("realized_net_pnl: {}", ledger.realized_net_pnl());
+            println!("fees_paid: {}", ledger.fees_paid());
+            println!("daily_drawdown_bps: {}", ledger.daily_drawdown_bps()?);
+            println!("positions: {}", ledger.positions().len());
+            println!("open_orders: {}", ledger.orders().iter().filter(|order| order.status.is_open()).count());
+            println!("journal_events: {}", ledger.events().len());
+            println!("paused: {}", ledger.is_paused());
+            println!("killed: {}", ledger.is_killed());
+            for position in ledger.positions() {
+                println!(
+                    "position {} {} qty={} avg_entry={} mark={} stop={} target={}",
+                    position.instrument.symbol(),
+                    position.candidate_id,
+                    position.quantity,
+                    position.average_entry_price,
+                    position.mark_price,
+                    position.stop_price,
+                    position.target_price,
+                );
+            }
+            println!("journal: {}", store.path().display());
+        }
+        "pause" | "kill" => {
+            if args.len() < 3 {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    format!("usage: desk paper {action} <journal-path> <reason>"),
+                ).into());
+            }
+            let reason = args[2..].join(" ");
+            let now_ms = current_time_ms()?;
+            let mut ledger = store.load().await?.ok_or_else(|| Error::new(
+                ErrorKind::NotFound, "paper journal not found; initialize it first"
+            ))?;
+            if action == "pause" {
+                ledger.pause(&reason, now_ms)?;
+            } else {
+                ledger.kill(&reason, now_ms)?;
+            }
+            store.save(&ledger).await?;
+            println!("paper portfolio {action} applied");
+            println!("new entries blocked: true");
+            println!("killed: {}", ledger.is_killed());
+        }
+        "resume" => {
+            if args.len() != 2 {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput, "usage: desk paper resume <journal-path>"
+                ).into());
+            }
+            let now_ms = current_time_ms()?;
+            let mut ledger = store.load().await?.ok_or_else(|| Error::new(
+                ErrorKind::NotFound, "paper journal not found; initialize it first"
+            ))?;
+            ledger.resume(now_ms)?;
+            store.save(&ledger).await?;
+            println!("paper portfolio resumed (kill switch remains latched if previously killed)");
+        }
+        _ => return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "usage: desk paper <init|status|pause|resume|kill> <journal-path> [starting-cash|reason]",
+        ).into()),
+    }
+    Ok(())
+}
+
+fn current_time_ms() -> Result<i64, Error> {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock is before Unix epoch"))?
+            .as_millis(),
+    )
+    .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock timestamp overflow"))
+}
+
 fn print_help() {
     println!("desk — Kraken AI Trading Desk");
     println!("Usage:");
@@ -461,7 +589,15 @@ fn print_help() {
     println!(
         "  desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps> [notional] [cash]"
     );
+    println!("  desk paper init <journal-path> <starting-cash>");
+    println!("  desk paper status <journal-path>");
+    println!("  desk paper pause <journal-path> <reason>");
+    println!("  desk paper resume <journal-path>");
+    println!("  desk paper kill <journal-path> <reason>");
     println!("All market commands use the unauthenticated public Kraken Spot API.");
+    println!(
+        "Paper portfolio commands use simulated funds and an append-only event journal (rewritten atomically on save)."
+    );
     println!("No authenticated route or live trading command exists in this build.");
     println!(
         "Analyze uses public ticker + completed OHLC candles and emits research-only candidates."
