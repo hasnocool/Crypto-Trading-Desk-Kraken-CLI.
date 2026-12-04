@@ -38,6 +38,7 @@ For longer historical research, use Kraken's downloadable OHLCVT archive or cons
 Kraken documents public REST limits as IP-based; Trades and OHLC are additionally pair-scoped. Kraken's support guidance says one request per second or less should stay within normal public REST limits. The adapter uses a conservative 1.1-second cadence across calls made through one shared client.
 
 - Construct one KrakenPublicClient per app process and clone it where needed; clones share the limiter.
+- The limiter keeps the reservation lock until the HTTP request has been initiated and response headers arrive, preventing delayed tasks from creating a burst.
 - Do not construct one client per symbol or agent.
 - Do not fan out REST polling across all pairs. Use public WebSocket subscriptions for ongoing ticker updates.
 - Treat HTTP 429 and Kraken error-array rate-limit responses as typed RateLimited errors.

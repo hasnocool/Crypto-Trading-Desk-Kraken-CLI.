@@ -240,7 +240,7 @@ Kraken REST aliases and WebSocket symbols differ. Use AssetPairs for REST pair_k
 
 ### Public REST rate limits
 
-Kraken documents public REST limits as IP-based, with Trades and OHLC additionally pair-scoped. Its support guidance says one request per second or less should remain within normal limits. The client defaults to 1.1 seconds between REST requests. The application must share one client instance across tasks and use WebSocket for ongoing updates rather than creating a REST polling loop for every market.
+Kraken documents public REST limits as IP-based, with Trades and OHLC additionally pair-scoped. Its support guidance says one request per second or less should remain within normal limits. The client defaults to 1.1 seconds between REST requests and holds the shared permit through request initiation to prevent delayed-task bursts. The application must share one client instance across tasks and use WebSocket for ongoing updates rather than creating a REST polling loop for every market.
 
 Treat HTTP 429 and Kraken rate-limit error payloads as typed errors. Apply bounded backoff at the application scheduler; never retry rapidly.
 

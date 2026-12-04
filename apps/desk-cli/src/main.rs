@@ -66,10 +66,14 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
                 .filter(|pair| pair.status.as_deref() == Some("online"))
                 .collect::<Vec<_>>();
             for pair in &online {
-                let display = pair.websocket_name.as_deref().unwrap_or(&pair.pair_key);
-                println!("{display:16} {}", pair.status.as_deref().unwrap_or("unknown"));
+                let rest_name = pair.alt_name.as_deref().unwrap_or(&pair.pair_key);
+                let legacy_ws_name = pair.websocket_name.as_deref().unwrap_or("n/a");
+                println!(
+                    "REST {rest_name:12} legacy-ws-v1 {legacy_ws_name:12} {}",
+                    pair.status.as_deref().unwrap_or("unknown")
+                );
             }
-            println!("{} online public spot pairs", online.len());
+            println!("{} online public REST spot pairs", online.len());
         }
         Some("ticker") => {
             let pair = args.get(1).ok_or_else(|| Error::new(

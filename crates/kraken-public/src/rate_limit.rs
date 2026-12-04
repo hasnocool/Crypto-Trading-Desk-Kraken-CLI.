@@ -1,11 +1,18 @@
 use std::time::Duration;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::{Instant, sleep_until};
 
 /// Kraken says public REST requests at one per second or less should stay
 /// within normal limits. Use a small safety margin.
 pub const fn recommended_public_request_interval() -> Duration {
     Duration::from_millis(1_100)
+}
+
+/// Permit retains the mutex until the HTTP request has been initiated and
+/// response headers are received. This avoids a burst when a task is delayed
+/// after merely reserving a time slot.
+pub(crate) struct PublicRatePermit<'a> {
+    _guard: MutexGuard<'a, Instant>,
 }
 
 #[derive(Debug)]
@@ -16,16 +23,18 @@ pub(crate) struct PublicRateLimiter {
 
 impl PublicRateLimiter {
     pub(crate) fn new(interval: Duration) -> Self {
-        Self { interval, next_slot: Mutex::new(Instant::now()) }
+        Self {
+            interval,
+            next_slot: Mutex::new(Instant::now()),
+        }
     }
 
-    pub(crate) async fn acquire(&self) {
-        let now = Instant::now();
+    pub(crate) async fn acquire(&self) -> PublicRatePermit<'_> {
         let mut next_slot = self.next_slot.lock().await;
-        let slot = (*next_slot).max(now);
-        *next_slot = slot + self.interval;
-        drop(next_slot);
+        let slot = (*next_slot).max(Instant::now());
         sleep_until(slot).await;
+        *next_slot = Instant::now() + self.interval;
+        PublicRatePermit { _guard: next_slot }
     }
 }
 
@@ -49,7 +58,8 @@ mod tests {
         let first = limiter.acquire();
         let second = limiter.acquire();
         let third = limiter.acquire();
-        tokio::join!(first, second, third);
+        let (first, second, third) = tokio::join!(first, second, third);
+        drop((first, second, third));
         assert!(started.elapsed() >= Duration::from_millis(20));
     }
 }

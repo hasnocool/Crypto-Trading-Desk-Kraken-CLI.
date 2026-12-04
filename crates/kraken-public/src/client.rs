@@ -120,13 +120,15 @@ impl KrakenPublicClient {
         endpoint: &str,
         params: &[(&str, &str)],
     ) -> Result<Value, KrakenPublicError> {
-        self.limiter.acquire().await;
+        let permit = self.limiter.acquire().await;
         let url = self.base_url.join(endpoint)
             .map_err(|_| KrakenPublicError::InvalidResponse("failed to build endpoint URL"))?;
 
         // No credentials or auth headers are added. This client addresses only
-        // Kraken's public Spot REST base path.
+        // Kraken's public Spot REST base path. Keep the limiter permit until
+        // request initiation and response headers complete.
         let response = self.http.get(url).query(params).send().await?;
+        drop(permit);
         let status = response.status();
         if status == StatusCode::TOO_MANY_REQUESTS {
             return Err(KrakenPublicError::RateLimited);

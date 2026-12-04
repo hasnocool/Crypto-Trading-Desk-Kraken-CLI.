@@ -36,7 +36,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Use only public /0/public routes for AssetPairs, Ticker, OHLC and Depth.
 - [x] Normalize BTC REST pair aliases to Kraken's XBT convention.
 - [x] Parse REST strings and WebSocket JSON numeric tokens into exact Decimal values.
-- [x] Add shared asynchronous public REST request pacing with a conservative 1.1-second cadence.
+- [x] Add shared asynchronous public REST request pacing with a conservative 1.1-second cadence, holding the slot permit through request initiation.
 - [x] Add request timeout, bounded response size and typed HTTP/API/rate-limit errors.
 - [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing, preserving Kraken's RFC3339 source timestamp.
 - [x] Add public WebSocket v2 instrument-channel snapshot parsing and a CLI catalogue command.
