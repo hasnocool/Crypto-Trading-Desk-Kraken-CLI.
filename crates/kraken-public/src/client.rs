@@ -7,7 +7,9 @@ use url::Url;
 
 use crate::error::KrakenPublicError;
 use crate::models::{AssetPair, OhlcInterval, OhlcSnapshot, OrderBook, Ticker};
-use crate::parse::{parse_asset_pairs, parse_order_book, parse_ohlc, parse_ticker, unix_time_millis};
+use crate::parse::{
+    parse_asset_pairs, parse_ohlc, parse_order_book, parse_ticker, unix_time_millis,
+};
 use crate::rate_limit::{PublicRateLimiter, recommended_public_request_interval};
 
 const DEFAULT_BASE_URL: &str = "https://api.kraken.com/0/public/";
@@ -82,7 +84,9 @@ impl KrakenPublicClient {
 
     pub async fn ticker(&self, pair: &str) -> Result<Ticker, KrakenPublicError> {
         let pair = normalize_rest_pair(pair)?;
-        let result = self.get_public("Ticker", &[("pair", pair.as_str())]).await?;
+        let result = self
+            .get_public("Ticker", &[("pair", pair.as_str())])
+            .await?;
         parse_ticker(&result, unix_time_millis())
     }
 
@@ -98,11 +102,7 @@ impl KrakenPublicClient {
         parse_ohlc(&result)
     }
 
-    pub async fn order_book(
-        &self,
-        pair: &str,
-        depth: u16,
-    ) -> Result<OrderBook, KrakenPublicError> {
+    pub async fn order_book(&self, pair: &str, depth: u16) -> Result<OrderBook, KrakenPublicError> {
         if !(1..=500).contains(&depth) {
             return Err(KrakenPublicError::InvalidParameter(
                 "order-book depth must be between 1 and 500",
@@ -121,7 +121,9 @@ impl KrakenPublicClient {
         params: &[(&str, &str)],
     ) -> Result<Value, KrakenPublicError> {
         let permit = self.limiter.acquire().await;
-        let url = self.base_url.join(endpoint)
+        let url = self
+            .base_url
+            .join(endpoint)
             .map_err(|_| KrakenPublicError::InvalidResponse("failed to build endpoint URL"))?;
 
         // No credentials or auth headers are added. This client addresses only
@@ -136,7 +138,10 @@ impl KrakenPublicClient {
         if !status.is_success() {
             return Err(KrakenPublicError::HttpStatus(status));
         }
-        if response.content_length().is_some_and(|size| size > MAX_RESPONSE_BYTES as u64) {
+        if response
+            .content_length()
+            .is_some_and(|size| size > MAX_RESPONSE_BYTES as u64)
+        {
             return Err(KrakenPublicError::PayloadTooLarge);
         }
         // Stream the body in bounded chunks instead of buffering an untrusted
@@ -152,25 +157,38 @@ impl KrakenPublicClient {
         }
 
         let envelope: Value = serde_json::from_slice(&body)?;
-        let errors = envelope.get("error").and_then(Value::as_array)
-            .ok_or(KrakenPublicError::InvalidResponse("missing Kraken error array"))?;
+        let errors = envelope.get("error").and_then(Value::as_array).ok_or(
+            KrakenPublicError::InvalidResponse("missing Kraken error array"),
+        )?;
         if !errors.is_empty() {
-            let messages = errors.iter().filter_map(Value::as_str)
-                .map(ToOwned::to_owned).collect::<Vec<_>>();
-            if messages.iter().any(|message| message.to_ascii_lowercase().contains("rate limit")) {
+            let messages = errors
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect::<Vec<_>>();
+            if messages
+                .iter()
+                .any(|message| message.to_ascii_lowercase().contains("rate limit"))
+            {
                 return Err(KrakenPublicError::RateLimited);
             }
             return Err(KrakenPublicError::Api(messages));
         }
-        envelope.get("result").cloned().ok_or(KrakenPublicError::MissingResult)
+        envelope
+            .get("result")
+            .cloned()
+            .ok_or(KrakenPublicError::MissingResult)
     }
 
     #[cfg(test)]
     pub(crate) fn for_test(base_url: Url) -> Result<Self, KrakenPublicError> {
-        Self::build(base_url, PublicClientConfig {
-            request_interval: Duration::ZERO,
-            ..PublicClientConfig::default()
-        })
+        Self::build(
+            base_url,
+            PublicClientConfig {
+                request_interval: Duration::ZERO,
+                ..PublicClientConfig::default()
+            },
+        )
     }
 }
 
@@ -192,14 +210,16 @@ fn normalize_rest_pair(pair: &str) -> Result<String, KrakenPublicError> {
         input.to_owned()
     };
     let normalized = compact.to_ascii_uppercase();
-    if normalized.is_empty() || normalized.len() > 32
+    if normalized.is_empty()
+        || normalized.len() > 32
         || !normalized.bytes().all(|byte| byte.is_ascii_alphanumeric())
     {
         return Err(KrakenPublicError::InvalidParameter(
             "pair must contain only alphanumeric Kraken symbol characters",
         ));
     }
-    Ok(normalized.strip_prefix("BTC")
+    Ok(normalized
+        .strip_prefix("BTC")
         .map(|rest| format!("XBT{rest}"))
         .unwrap_or(normalized))
 }
@@ -250,7 +270,8 @@ mod tests {
             .and(path("/0/public/Ticker"))
             .and(query_param("pair", "XBTUSD"))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(&server).await;
+            .mount(&server)
+            .await;
 
         let base = Url::parse(&format!("{}/0/public/", server.uri())).expect("valid URL");
         let client = KrakenPublicClient::for_test(base).expect("test client");
@@ -270,7 +291,8 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/0/public/Ticker"))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .mount(&server).await;
+            .mount(&server)
+            .await;
 
         let base = Url::parse(&format!("{}/0/public/", server.uri())).expect("valid URL");
         let client = KrakenPublicClient::for_test(base).expect("test client");
