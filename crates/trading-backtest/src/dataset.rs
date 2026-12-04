@@ -100,9 +100,6 @@ impl FrozenDataset {
         validate_bars(&bars).map_err(|_| DatasetError::InvalidBars)?;
 
         for (index, bar) in bars.iter().enumerate() {
-            if bar.timestamp_ms < bar_interval_ms {
-                return Err(DatasetError::InvalidBars);
-            }
             if index > 0 {
                 let delta = bar
                     .timestamp_ms
@@ -185,7 +182,7 @@ fn calculate_hash(
     let metadata = [
         format!("schema={SCHEMA_VERSION}\n"),
         format!("dataset_id={dataset_id}\n"),
-        "venue=kraken\n".to_owned(),
+        format!("venue={:?}\n", instrument.venue()),
         format!("symbol={}\n", instrument.symbol()),
         format!("base={}\n", instrument.base()),
         format!("quote={}\n", instrument.quote()),
@@ -334,7 +331,14 @@ pub fn walk_forward_windows(
     test_bars: usize,
     step_bars: usize,
 ) -> Result<Vec<WalkForwardWindow>, DatasetError> {
-    if warmup_bars == 0 || test_bars == 0 || step_bars == 0 || warmup_bars >= bar_count {
+    // Test windows must not overlap: each window restarts cash, so a step
+    // smaller than the test window would double-count the same trades.
+    if warmup_bars == 0
+        || test_bars == 0
+        || step_bars == 0
+        || step_bars < test_bars
+        || warmup_bars >= bar_count
+    {
         return Err(DatasetError::InvalidSplit);
     }
     let mut windows = Vec::new();
@@ -400,7 +404,8 @@ mod tests {
     #[test]
     fn rejects_gaps_and_invalid_csv_rows() {
         let mut irregular = bars(4);
-        irregular[2].timestamp_ms += 60_000;
+        irregular[2].timestamp_ms += 120_000;
+        irregular[3].timestamp_ms += 120_000;
         assert_eq!(
             FrozenDataset::freeze("fixture", instrument(), 60_000, irregular).err(),
             Some(DatasetError::IrregularTimestamps),

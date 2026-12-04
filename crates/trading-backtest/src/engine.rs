@@ -510,12 +510,34 @@ fn run_backtest_range(
                     pending_entry = evaluation.candidate;
                 }
                 Err(StrategyError::Indicator(IndicatorError::InsufficientData)) => {}
+                // Any other strategy failure aborts the replay. This is a
+                // deliberate fail-closed choice: a bar the strategy cannot
+                // evaluate (for example a degenerate candle that makes the
+                // derived stop non-positive) means the run's results cannot
+                // be trusted, so no partial report is emitted.
                 Err(error) => return Err(BacktestError::Strategy(error)),
             }
         }
     }
 
     let last_close = end_bar.close;
+    // A candidate created on the final evaluation bar can never be attempted
+    // (no next bar exists). Record it as an expired order so the report
+    // reflects candidate volume honestly instead of dropping it silently.
+    if let Some(candidate) = pending_entry.take() {
+        let requested_quantity = div(
+            config.position_notional,
+            adjusted_price(last_close, true, config.execution)?,
+        )?;
+        order_outcomes.push(OrderOutcome {
+            candidate_id: candidate.candidate_id.as_str().to_owned(),
+            bar_timestamp_ms: end_bar.timestamp_ms,
+            requested_quantity,
+            filled_quantity: Decimal::zero(),
+            unfilled_reason: Some(UnfilledReason::Expired),
+        });
+        unfilled_orders += 1;
+    }
     let open_position = position.as_ref().map(|active| {
         let average_entry_price = active.average_entry_price();
         let unrealized = average_entry_price
@@ -908,7 +930,9 @@ fn buy_and_hold_benchmark(
     let first = bars.first().ok_or(BacktestError::InvalidDataset)?;
     let last = bars.last().ok_or(BacktestError::InvalidDataset)?;
     let entry_price = adjusted_price(first.open, true, config.execution)?;
-    let desired = div(config.position_notional, first.open)?;
+    // Size by the adjusted entry price so the benchmark pays the same spread
+    // and slippage costs as the strategy path.
+    let desired = div(config.position_notional, entry_price)?;
     let capacity = capacity_for_bar(first.volume, config.execution.max_participation_bps)?;
     let fee_per_unit = fee_for_notional(entry_price, config.execution.fee_bps)?;
     let unit_cost = add(entry_price, fee_per_unit)?;
@@ -928,7 +952,9 @@ fn buy_and_hold_benchmark(
     let exit_notional = mul(exit_price, sold)?;
     let exit_fee = fee_for_notional(exit_notional, config.execution.fee_bps)?;
     let proceeds = sub(exit_notional, exit_fee)?;
-    let marked_remaining = mul(last.close, remaining)?;
+    // Unsold remainder is marked at the same adjusted exit price as sold units
+    // (no exit fee is charged on units that were not sold).
+    let marked_remaining = mul(exit_price, remaining)?;
     let final_value = add(proceeds, marked_remaining)?;
     sub(final_value, entry_cost)
 }
@@ -1270,9 +1296,10 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::{
-        BacktestConfig, ExecutionModel, ExitReason, FillPhase, FillReason, FillSide,
-        UnfilledReason, capacity_for_bar, fee_for_notional, round_to_tick, run_backtest,
-        run_backtest_segment, run_walk_forward,
+        BacktestConfig, BacktestReport, CompletedTrade, ExecutionModel, ExitReason, FillPhase,
+        FillReason, FillSide, SimulatedFill, UnfilledReason, capacity_for_bar, fee_for_notional,
+        round_to_tick, run_backtest, run_backtest_segment, run_parameter_sensitivity,
+        run_walk_forward,
     };
     use crate::{FrozenDataset, parse_ohlcv_csv};
     use std::str::FromStr;
@@ -1379,7 +1406,11 @@ mod tests {
             bars,
         )
         .expect("collision dataset");
-        let result = run_backtest(&collision, config()).expect("run");
+        // The collision bar has an extreme range, so a small ATR multiplier
+        // keeps the derived stop positive and both levels inside the candle.
+        let mut collision_config = config();
+        collision_config.strategy_config.stop_atr_multiplier = d("0.05");
+        let result = run_backtest(&collision, collision_config).expect("run");
         assert_eq!(result.completed_trades[0].exit_reason, ExitReason::StopLoss);
         assert!(
             result
@@ -1474,7 +1505,11 @@ mod tests {
             bars.clone(),
         )
         .expect("collision dataset");
-        let report = run_backtest(&collision, config()).expect("run");
+        // The collision bar has an extreme range, so a small ATR multiplier
+        // keeps the derived stop positive and the trade closable in-candle.
+        let mut reconciliation_config = config();
+        reconciliation_config.strategy_config.stop_atr_multiplier = d("0.05");
+        let report = run_backtest(&collision, reconciliation_config).expect("run");
         assert!(report.open_position.is_none());
 
         let cash_delta = report
@@ -1523,7 +1558,131 @@ mod tests {
         assert!(!report.order_outcomes.is_empty());
         assert!(report.order_outcomes.iter().all(|outcome| {
             !outcome.filled_quantity.is_positive()
-                && outcome.unfilled_reason == Some(UnfilledReason::BelowMinimumNotional)
+                && matches!(
+                    outcome.unfilled_reason,
+                    Some(UnfilledReason::BelowMinimumNotional) | Some(UnfilledReason::Expired)
+                )
         }));
+    }
+
+    #[test]
+    fn position_open_at_end_of_data_is_reported() {
+        // The fixture entry fills on the post-signal bar and neither the stop
+        // nor the target trades inside it, so the position is open at close.
+        let report = run_backtest(&dataset(), config()).expect("run");
+        let open = report.open_position.as_ref().expect("open position");
+        assert!(open.remaining_quantity.is_positive());
+        assert!(report.open_position.is_some());
+    }
+
+    fn prefix_fills(report: &BacktestReport, cutoff_ms: i64) -> Vec<SimulatedFill> {
+        report
+            .fills
+            .iter()
+            .filter(|fill| fill.bar_timestamp_ms <= cutoff_ms)
+            .cloned()
+            .collect()
+    }
+
+    fn prefix_trades(report: &BacktestReport, cutoff_ms: i64) -> Vec<CompletedTrade> {
+        report
+            .completed_trades
+            .iter()
+            .filter(|trade| trade.exit_bar_timestamp_ms <= cutoff_ms)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn replay_has_no_look_ahead_leakage() {
+        // Perturbing every bar after a cutoff must not change any fill or
+        // completed trade at or before that cutoff.
+        let original = dataset();
+        let bars = original.bars();
+        let cutoff_index = 20_usize;
+        let cutoff_ms = bars[cutoff_index].timestamp_ms;
+
+        let mut future_rows = String::from("timestamp_ms,open,high,low,close,volume\n");
+        for bar in &bars[..=cutoff_index] {
+            future_rows.push_str(&format!(
+                "{},{},{},{},{},{}\n",
+                bar.timestamp_ms, bar.open, bar.high, bar.low, bar.close, bar.volume,
+            ));
+        }
+        // Wild but valid candles after the cutoff: huge ranges, extreme prices.
+        for (offset, bar) in bars[cutoff_index + 1..].iter().enumerate() {
+            let step = i64::try_from(offset + 1).expect("offset");
+            future_rows.push_str(&format!(
+                "{},{},{},{},{},{}\n",
+                bar.timestamp_ms,
+                d("9000"),
+                d("20000"),
+                d("1"),
+                d("5000"),
+                d("1"),
+            ));
+            let _ = step;
+        }
+        let perturbed = FrozenDataset::freeze(
+            "look-ahead-fixture",
+            original.manifest().instrument().clone(),
+            60_000,
+            parse_ohlcv_csv(&future_rows).expect("fixture csv"),
+        )
+        .expect("perturbed dataset");
+
+        let baseline = run_backtest(&original, config()).expect("baseline run");
+        let leaked = run_backtest(&perturbed, config()).expect("perturbed run");
+
+        assert_eq!(
+            prefix_fills(&baseline, cutoff_ms),
+            prefix_fills(&leaked, cutoff_ms)
+        );
+        assert_eq!(
+            prefix_trades(&baseline, cutoff_ms),
+            prefix_trades(&leaked, cutoff_ms)
+        );
+    }
+
+    #[test]
+    fn parameter_sensitivity_evaluates_each_configuration_independently() {
+        let data = dataset();
+        let mut faster = config();
+        faster.strategy_config.fast_ema_period = 6;
+        let mut slower = config();
+        slower.strategy_config.fast_ema_period = 20;
+        let reports = run_parameter_sensitivity(&data, &[config(), faster, slower])
+            .expect("sensitivity runs");
+        assert_eq!(reports.len(), 3);
+        // Each report keeps its own configuration and a distinct experiment id.
+        assert_ne!(reports[0].experiment_id, reports[1].experiment_id);
+        assert_eq!(reports[1].config, faster);
+        assert_eq!(reports[2].config, slower);
+    }
+
+    #[test]
+    fn candidate_on_the_final_bar_is_recorded_as_expired() {
+        let original = dataset();
+        let mut bars = original.bars().to_vec();
+        // Push the final close to trigger a fresh breakout signal on the last
+        // evaluated bar so a candidate is created there.
+        let last = bars.last_mut().expect("last bar");
+        last.close = d("500");
+        last.high = d("501");
+        let data = FrozenDataset::freeze(
+            "final-bar-candidate-fixture",
+            original.manifest().instrument().clone(),
+            60_000,
+            bars,
+        )
+        .expect("dataset");
+        let report = run_backtest(&data, config()).expect("run");
+        assert!(
+            report
+                .order_outcomes
+                .iter()
+                .any(|outcome| outcome.unfilled_reason == Some(UnfilledReason::Expired)),
+            "the unattempted final candidate must be recorded as expired"
+        );
     }
 }

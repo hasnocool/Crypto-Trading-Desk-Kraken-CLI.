@@ -5,11 +5,11 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 3 — Historical backtesting and replay
-- Status: Milestone 1 and Milestone 2 remain unverified; Milestone 3 implementation scaffold committed to feat/milestone-3-backtesting-replay (Draft PR #4)
+- Status: Milestones 1 and 2 verified locally; Milestone 3 repaired and verified locally (Draft PR #4)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
-- Validation status: not run; this environment has no cargo, rustc or rustfmt
-- Lockfile status: Cargo.lock must be regenerated on a Rust-enabled host after resolving new workspace dependencies
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 66 workspace tests). Repairs on this branch: restored the CLI analyze/backtest commands accidentally dropped during conflict resolution, fixed the two failing tests (gap fixture created a duplicate timestamp; collision fixtures drove the ATR stop negative), compiled against pinned reqwest 0.13/thiserror 2.0, satisfied current Clippy lints, refactored `execute_exit` to a bundled request struct, made the buy-and-hold benchmark pay the same adjusted prices as the strategy path, bound walk-forward test windows from overlapping, derived the manifest hash venue from the instrument instead of a hardcoded string, removed the false early-timestamp rejection, recorded the unattempted final-bar candidate as an expired order, and added look-ahead-invariance, open-position, sensitivity and gap tests.
+- Lockfile status: regenerated and committed on the Rust-enabled host
 
 ## Milestone 0 — Project foundation and contracts
 
@@ -104,11 +104,11 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ### Remaining before Milestone 3 can be marked complete
 
-- [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
-- [ ] Refresh and commit Cargo.lock after dependency resolution.
+- [x] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
+- [x] Refresh and commit Cargo.lock after dependency resolution.
+- [x] Audit no-look-ahead (invariance test), gap handling, partial fills, pending exits, open end-of-data positions and walk-forward windows.
 - [ ] Add property tests for tick rounding, quantity capacity, fee math, cash conservation and P&L reconciliation.
 - [ ] Add independently sourced frozen Kraken historical datasets and verify their manifests/hashes.
-- [ ] Audit no-look-ahead, gap handling, partial fills, pending exits, open end-of-data positions and all walk-forward windows.
 - [ ] Compare every baseline with no-trade and buy-and-hold after costs; report sample sizes, drawdown and uncertainty.
 - [ ] Keep the bar-volume model explicitly labeled as an approximation, not actual exchange fill evidence.
 

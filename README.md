@@ -22,7 +22,7 @@ The workspace includes:
 - trading-analytics: exact-decimal SMA, EMA, Wilder RSI, MACD, Wilder ATR, rolling VWAP, rolling return volatility and Bollinger bands.
 - trading-strategy: versioned trend-following, mean-reversion, breakout and no-trade baselines.
 - desk market analyze BTC/USD 60
-- desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps>: reads a public ticker plus completed public OHLC candles and prints research-only signals/candidates.
+- desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps>: replays a local frozen OHLCV CSV (no network access) and prints a simulated, research-only report.
 
 Indicator calculations use an explicit 12-decimal output scale and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
 
