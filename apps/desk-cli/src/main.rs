@@ -228,8 +228,10 @@ async fn backtest_command(args: &[String]) -> Result<(), Box<dyn std::error::Err
         Decimal::from_str(raw)
             .map_err(|_| Error::new(ErrorKind::InvalidInput, format!("invalid {label} decimal")))
     };
-    let mut strategy_config = StrategyConfig::default();
-    strategy_config.bar_interval_ms = interval_ms;
+    let strategy_config = StrategyConfig {
+        bar_interval_ms: interval_ms,
+        ..StrategyConfig::default()
+    };
     let config = BacktestConfig {
         strategy,
         strategy_config,
@@ -393,10 +395,12 @@ async fn market_analyze(
             .as_millis(),
     )
     .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock timestamp overflow"))?;
-    let mut config = StrategyConfig::default();
-    config.bar_interval_ms = interval_seconds
-        .checked_mul(1_000)
-        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval milliseconds overflow"))?;
+    let config = StrategyConfig {
+        bar_interval_ms: interval_seconds
+            .checked_mul(1_000)
+            .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval milliseconds overflow"))?,
+        ..StrategyConfig::default()
+    };
 
     println!("Market analysis: {symbol} / {}m", interval.minutes());
     println!("source: Kraken public REST only");
