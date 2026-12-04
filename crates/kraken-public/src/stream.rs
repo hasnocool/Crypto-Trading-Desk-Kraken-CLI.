@@ -3,6 +3,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
+use tokio::time::{Interval, Instant, MissedTickBehavior, interval_at, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
@@ -11,9 +12,12 @@ use crate::models::TickerUpdate;
 use crate::parse::{parse_websocket_ticker, unix_time_millis};
 
 const PUBLIC_WS_V2_URL: &str = "wss://ws.kraken.com/v2";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(45);
 
 pub struct KrakenTickerStream {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    keepalive: Interval,
 }
 
 impl KrakenTickerStream {
@@ -26,7 +30,11 @@ impl KrakenTickerStream {
                 "ticker stream requires 1-50 valid BASE/QUOTE symbols",
             ));
         }
-        let (mut socket, _) = connect_async(PUBLIC_WS_V2_URL).await?;
+
+        let (mut socket, _) = timeout(CONNECT_TIMEOUT, connect_async(PUBLIC_WS_V2_URL))
+            .await
+            .map_err(|_| KrakenPublicError::WebSocketConnectTimeout)??;
+
         let request = json!({
             "method": "subscribe",
             "params": {
@@ -38,29 +46,49 @@ impl KrakenTickerStream {
             "req_id": 1
         });
         socket.send(Message::Text(request.to_string().into())).await?;
-        Ok(Self { socket })
+
+        // Kraken's current v2 guidance asks clients to send a ping at least
+        // every 60 seconds. Keep a persistent interval across next_update calls.
+        let mut keepalive = interval_at(
+            Instant::now() + KEEPALIVE_INTERVAL,
+            KEEPALIVE_INTERVAL,
+        );
+        keepalive.set_missed_tick_behavior(MissedTickBehavior::Skip);
+
+        Ok(Self { socket, keepalive })
     }
 
-    /// Receive the next ticker snapshot/update. The caller owns reconnection
-    /// and must obtain a fresh snapshot after resubscribing.
+    /// Receive the next ticker snapshot/update.
+    ///
+    /// The application owns reconnect/resubscribe and must obtain a fresh
+    /// snapshot after reconnect. This method sends a client ping every 45s
+    /// while waiting, even when no ticker changes are arriving.
     pub async fn next_update(&mut self) -> Result<Option<TickerUpdate>, KrakenPublicError> {
         loop {
-            let Some(message) = self.socket.next().await else {
-                return Ok(None);
-            };
-            match message? {
-                Message::Text(text) => {
-                    let value: Value = serde_json::from_str(text.as_ref())?;
-                    if let Some(update) = parse_websocket_ticker(&value, unix_time_millis())? {
-                        return Ok(Some(update));
+            tokio::select! {
+                _ = self.keepalive.tick() => {
+                    self.socket.send(Message::Ping(Vec::new().into())).await?;
+                }
+                message = self.socket.next() => {
+                    let Some(message) = message else {
+                        return Ok(None);
+                    };
+
+                    match message? {
+                        Message::Text(text) => {
+                            let value: Value = serde_json::from_str(text.as_ref())?;
+                            if let Some(update) = parse_websocket_ticker(&value, unix_time_millis())? {
+                                return Ok(Some(update));
+                            }
+                        }
+                        Message::Ping(payload) => {
+                            self.socket.send(Message::Pong(payload)).await?;
+                        }
+                        Message::Close(_) => return Ok(None),
+                        Message::Binary(_) | Message::Pong(_) => {}
+                        _ => {}
                     }
                 }
-                Message::Ping(payload) => {
-                    self.socket.send(Message::Pong(payload)).await?;
-                }
-                Message::Close(_) => return Ok(None),
-                Message::Binary(_) | Message::Pong(_) => {}
-                _ => {}
             }
         }
     }

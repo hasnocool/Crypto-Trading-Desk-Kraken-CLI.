@@ -52,6 +52,8 @@ The stream connects to the public v2 endpoint and subscribes to the ticker chann
 - Public WebSocket ticker data is unauthenticated.
 - Subscription acknowledgements and heartbeat messages are ignored by the ticker consumer.
 - Snapshot and update payloads are returned as typed TickerUpdate values, preserving Kraken's RFC3339 source timestamp when provided. Keep this separate from local receive time.
+- The stream sends a WebSocket ping every 45 seconds while waiting for updates, staying inside Kraken's 60-second keepalive guidance.
+- The connection attempt has a 12-second timeout.
 - On disconnect, the app must reconnect with bounded exponential backoff and resubscribe.
 - A fresh snapshot is required after reconnect before the app can treat reconstructed local state as complete.
 - A quiet market should not be mistaken for a dead connection; Kraken can send heartbeat messages even when a pair does not update.

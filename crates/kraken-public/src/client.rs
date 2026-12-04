@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use reqwest::{Client, StatusCode};
 use serde_json::Value;
 use url::Url;
@@ -136,12 +137,19 @@ impl KrakenPublicClient {
         if response.content_length().is_some_and(|size| size > MAX_RESPONSE_BYTES as u64) {
             return Err(KrakenPublicError::PayloadTooLarge);
         }
-        let bytes = response.bytes().await?;
-        if bytes.len() > MAX_RESPONSE_BYTES {
-            return Err(KrakenPublicError::PayloadTooLarge);
+        // Stream the body in bounded chunks instead of buffering an untrusted
+        // response of unknown size in memory.
+        let mut response_stream = response.bytes_stream();
+        let mut body = Vec::new();
+        while let Some(chunk) = response_stream.next().await {
+            let chunk = chunk?;
+            if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+                return Err(KrakenPublicError::PayloadTooLarge);
+            }
+            body.extend_from_slice(&chunk);
         }
 
-        let envelope: Value = serde_json::from_slice(&bytes)?;
+        let envelope: Value = serde_json::from_slice(&body)?;
         let errors = envelope.get("error").and_then(Value::as_array)
             .ok_or(KrakenPublicError::InvalidResponse("missing Kraken error array"))?;
         if !errors.is_empty() {

@@ -7,6 +7,8 @@ pub enum KrakenPublicError {
     Http(#[from] reqwest::Error),
     #[error("WebSocket connection failed: {0}")]
     WebSocket(#[from] tokio_tungstenite::tungstenite::Error),
+    #[error("Timed out connecting to Kraken's public WebSocket")]
+    WebSocketConnectTimeout,
     #[error("Kraken returned HTTP status {0}")]
     HttpStatus(StatusCode),
     #[error("Kraken public API rate limit was reached")]
