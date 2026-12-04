@@ -18,6 +18,7 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(45);
 pub struct KrakenTickerStream {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     keepalive: Interval,
+    next_ping_id: u32,
 }
 
 impl KrakenTickerStream {
@@ -55,7 +56,7 @@ impl KrakenTickerStream {
         );
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
-        Ok(Self { socket, keepalive })
+        Ok(Self { socket, keepalive, next_ping_id: 2 })
     }
 
     /// Receive the next ticker snapshot/update.
@@ -67,7 +68,12 @@ impl KrakenTickerStream {
         loop {
             tokio::select! {
                 _ = self.keepalive.tick() => {
-                    self.socket.send(Message::Ping(Vec::new().into())).await?;
+                    // Spot WebSocket v2 uses an application-level JSON ping;
+                    // it is distinct from a protocol-level Ping control frame.
+                    let req_id = self.next_ping_id;
+                    self.next_ping_id = self.next_ping_id.wrapping_add(1).max(2);
+                    let ping = json!({"method": "ping", "req_id": req_id});
+                    self.socket.send(Message::Text(ping.to_string().into())).await?;
                 }
                 message = self.socket.next() => {
                     let Some(message) = message else {
