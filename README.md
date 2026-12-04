@@ -23,7 +23,7 @@ The workspace includes:
 - trading-strategy: versioned trend-following, mean-reversion, breakout and no-trade baselines.
 - `desk market analyze BTC/USD 60`: reads a public ticker plus completed public OHLC candles and prints research-only signals/candidates.
 
-Indicator calculations use an explicit 12-decimal output scale and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
+Indicator calculations use an explicit maximum 12-decimal output scale (trailing zeros are normalized away) and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
 
 See docs/STRATEGY_BASELINES.md for formulas, thresholds, output contracts and limitations.
 

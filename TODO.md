@@ -4,12 +4,12 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 4 — Specialist AI research team
-- Status: Milestones 1–3 remain unverified; Milestone 4 implementation scaffold committed to feat/milestone-4-specialist-research-agents (Draft PR #5 open)
+- Current milestone: 2 — Deterministic analytics and strategy baselines
+- Status: Milestone 1 verified locally (see its branch TODO); Milestone 2 repaired and verified locally (Draft PR #3)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
-- Validation status: not run; this environment has no cargo, rustc or rustfmt
-- Lockfile status: Cargo.lock must be regenerated on a Rust-enabled host after resolving new workspace dependencies
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 45 workspace tests). Repairs applied on this branch: restored the `desk market analyze` command accidentally dropped during conflict resolution, fixed DecimalError to implement std::error::Error for thiserror 2.0, built the REST query string on the URL for reqwest 0.13, deduplicated the analytics scale constant, replaced silent zero-fallback risk defaults with exact constants, preserved typed snapshot/candidate validation causes in StrategyError, made VWAP skip zero-volume windows instead of failing, and added deterministic property and timestamp-alignment tests.
+- Lockfile status: regenerated and committed on the Rust-enabled host
 
 ## Milestone 0 — Project foundation and contracts
 
@@ -77,9 +77,9 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ### Remaining before Milestone 2 can be marked complete
 
-- [ ] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
-- [ ] Regenerate and commit Cargo.lock after dependency resolution.
-- [ ] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding.
+- [x] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
+- [x] Regenerate and commit Cargo.lock after dependency resolution.
+- [x] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding (deterministic seeded tests; no new test dependency).
 - [ ] Add CLI/service integration fixtures for each REST interval and the final in-progress candle exclusion.
 - [ ] Freeze historical datasets and compare each baseline with no-trade and appropriate benchmarks after fee/spread/slippage assumptions.
 - [ ] Add immutable strategy configuration manifests and reproducible experiment result records.
@@ -87,64 +87,20 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Milestone 3 — Historical backtesting and replay
 
-### Implemented scaffold on feat/milestone-3-backtesting-replay; verification pending
-
-- [x] Add strict bounded OHLCV CSV ingestion with exact Decimal parsing.
-- [x] Freeze canonical OHLCV datasets with versioned SHA-256 manifests and integrity rechecks.
-- [x] Reject malformed OHLC, irregular intervals, missing bars and non-monotonic timestamps.
-- [x] Add non-overlapping chronological train/validation/test splits.
-- [x] Add expanding-history walk-forward windows; pre-test bars are indicators-only warm-up.
-- [x] Add next-candle-open entry after a completed-candle signal; no same-close fills.
-- [x] Model explicit fees, adverse half-spread, slippage, tick rounding and per-candle volume participation.
-- [x] Model partial entry, partial exit, unfilled orders and pending exits.
-- [x] Resolve same-candle stop/target ambiguity conservatively using stop-first ordering.
-- [x] Add equity, return, drawdown, win-rate, profit-factor, fee and buy-and-hold benchmark reporting.
-- [x] Add bounded parameter-sensitivity execution and deterministic experiment IDs.
-- [x] Add stable line-oriented report export and local-only `desk backtest` CLI.
-
-### Remaining before Milestone 3 can be marked complete
-
-- [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
-- [ ] Refresh and commit Cargo.lock after dependency resolution.
-- [ ] Add property tests for tick rounding, quantity capacity, fee math, cash conservation and P&L reconciliation.
-- [ ] Add independently sourced frozen Kraken historical datasets and verify their manifests/hashes.
-- [ ] Audit no-look-ahead, gap handling, partial fills, pending exits, open end-of-data positions and all walk-forward windows.
-- [ ] Compare every baseline with no-trade and buy-and-hold after costs; report sample sizes, drawdown and uncertainty.
-- [ ] Keep the bar-volume model explicitly labeled as an approximation, not actual exchange fill evidence.
+- [ ] Define frozen-dataset manifest and integrity hashes.
+- [ ] Implement chronological train/validation/test splits and event-driven replay.
+- [ ] Model venue fees, spread, slippage, tick sizes, partial fills and unfilled orders.
+- [ ] Add walk-forward, sensitivity and benchmark reports.
+- [ ] Add leakage/look-ahead tests and reproducibility checks.
 
 ## Milestone 4 — Specialist AI research team
 
-### Implemented scaffold on feat/milestone-4-specialist-research-agents; verification pending
-
-- [x] Add a provider-neutral async ModelProvider interface.
-- [x] Add Gemini Interactions API provider with header-only key handling, JSON-schema output and no tools.
-- [x] Add local llama.cpp OpenAI-compatible provider restricted to loopback hosts.
-- [x] Add six specialist roles: market regime, technical, microstructure, news context, strategy critic and risk critic.
-- [x] Add strict typed JSON output contract; reject extra fields, invalid confidence/horizon, wrong role/snapshot and unknown evidence IDs.
-- [x] Treat every evidence summary as untrusted quoted data and limit agent inputs to caller-supplied evidence.
-- [x] Add bounded asynchronous parallel orchestration, per-call/session timeouts and cancellation by dropping unfinished futures.
-- [x] Require the coordinator as-of timestamp to equal the exact input snapshot timestamp.
-- [x] Preflight request count, estimated input bytes/tokens, output reservations and worst-case cost.
-- [x] Record provider, requested/reported model, prompt version, snapshot, reference time, latency, usage, estimated cost and tool-use status.
-- [x] Record failed attempts with unknown provider billing separately; incomplete/over-budget runs have insufficient-evidence stance.
-- [x] Add frozen chronological research sets with SHA-256 manifests and forward-return labels isolated from prompts.
-- [x] Add per-role accuracy, coverage, confidence gap and confusion matrix evaluation.
-- [x] Retain evaluator and coordinator budget configuration in historical evaluation results.
-- [x] Document provider setup, security boundaries, limitations and ADR-0005.
-
-### Remaining before Milestone 4 can be marked complete
-
-- [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
-- [ ] Refresh and commit Cargo.lock after dependency resolution.
-- [x] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits and redirect rejection (execution still pending).
-- [ ] Run the fake HTTP contract tests on a Rust-enabled host and verify no-proxy/loopback isolation.
-- [x] Add per-call timeout, session-wide cancellation and queued-not-dispatched cost-accounting tests.
-- [ ] Execute timeout/cancellation, tool-call, output-token, unknown-cost and budget-boundary tests on a Rust-enabled host; the full suite remains unexecuted.
-- [ ] Verify selected provider account pricing, model support, retention/zero-data-retention settings and structured-output behavior.
-- [ ] Add adversarial prompt-injection fixtures and validate all roles against untrusted evidence.
-- [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.
-- [ ] Review provider-reported model identity limitations; a Gemini model alias is not necessarily the resolved backend revision.
-- [ ] Keep agent tools, storage, UI, strategy mutation, risk approval and all order execution out of scope.
+- [ ] Define provider-neutral model interface and per-provider adapters.
+- [ ] Implement typed specialist-agent contracts and JSON schema validation.
+- [ ] Add bounded parallel orchestration, timeouts, cancellation and budgets.
+- [ ] Store provider, model, prompt version, snapshot, tool use, latency and cost provenance.
+- [ ] Ensure missing, invalid or dissenting agent output cannot be interpreted as approval.
+- [ ] Add evaluation against frozen historical snapshots.
 
 ## Milestone 5 — Local paper portfolio and risk engine
 

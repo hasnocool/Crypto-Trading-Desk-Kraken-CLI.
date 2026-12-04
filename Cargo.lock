@@ -214,7 +214,6 @@ dependencies = [
  "kraken-public",
  "tokio",
  "trading-analytics",
- "trading-backtest",
  "trading-domain",
  "trading-strategy",
 ]
@@ -1235,17 +1234,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sha2"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
-dependencies = [
- "cfg-if",
- "cpufeatures",
- "digest",
-]
-
-[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1510,35 +1498,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "trading-agents"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "reqwest",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
- "trading-domain",
- "url",
- "wiremock",
-]
-
-[[package]]
 name = "trading-analytics"
 version = "0.1.0"
 dependencies = [
  "trading-domain",
-]
-
-[[package]]
-name = "trading-backtest"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "trading-analytics",
- "trading-domain",
- "trading-strategy",
 ]
 
 [[package]]

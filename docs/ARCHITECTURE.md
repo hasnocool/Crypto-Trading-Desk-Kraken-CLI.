@@ -27,7 +27,7 @@ The kraken-public crate has no credential type, signing function, private route,
 7. trading-backtest evaluates only completed bars, creates candidate snapshots at each historical close, and schedules entry no earlier than the following bar open.
 8. The simulator applies explicit costs, tick rounding and per-bar volume caps, and writes a stable report tied to the frozen dataset hash and experiment ID.
 
-Indicator calculations use 12-decimal output precision and documented half-away-from-zero rounding. Return volatility is not annualized; timeframe-dependent annualization remains the caller's responsibility.
+Indicator calculations use at most 12-decimal output precision (trailing zeros are normalized away) and documented half-away-from-zero rounding. Return volatility is not annualized; timeframe-dependent annualization remains the caller's responsibility.
 
 ## Specialist research data flow
 

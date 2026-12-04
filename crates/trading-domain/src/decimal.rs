@@ -431,4 +431,74 @@ mod tests {
                 .is_none()
         );
     }
+
+    /// Deterministic seeded generator for reproducible property checks.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            self.0 >> 11
+        }
+
+        fn decimal(&mut self) -> Decimal {
+            let coefficient = i128::from(self.next_u64() % 1_000_000) - 500_000;
+            let scale = u32::try_from(self.next_u64() % 7).expect("bound");
+            Decimal::new(coefficient, scale).expect("fixture")
+        }
+    }
+
+    #[test]
+    fn seeded_decimal_properties_hold_across_generated_values() {
+        let mut rng = Lcg(0x5eed_1234);
+        for _ in 0..2_000 {
+            let a = rng.decimal();
+            let b = rng.decimal();
+
+            // Addition is commutative and associative.
+            let sum = a.checked_add(b).expect("sum");
+            assert_eq!(sum, b.checked_add(a).expect("commuted sum"));
+            if let (Some(left), Some(right)) = (
+                a.checked_add(b).and_then(|s| s.checked_add(sum)),
+                b.checked_add(sum).and_then(|s| a.checked_add(s)),
+            ) {
+                assert_eq!(left, right);
+            }
+
+            // Trailing zeros are normalized away.
+            let scaled = Decimal::new(a.coefficient() * 10, a.scale() + 1);
+            if let Ok(scaled) = scaled {
+                assert_eq!(scaled, a);
+            }
+
+            // Multiplication is commutative at a fixed output scale.
+            if let (Some(ab), Some(ba)) =
+                (a.checked_mul_to_scale(b, 12), b.checked_mul_to_scale(a, 12))
+            {
+                assert_eq!(ab, ba);
+            }
+
+            // Multiplication then division round-trips within one unit of
+            // the 12-digit output scale.
+            if let Some(round_trip) = a
+                .checked_mul_to_scale(b, 12)
+                .and_then(|product| product.checked_div_to_scale(b, 12))
+            {
+                let delta = round_trip
+                    .checked_sub(a)
+                    .or_else(|| a.checked_sub(round_trip))
+                    .expect("delta");
+                let tolerance = Decimal::new(1, 12).expect("tolerance");
+                assert!(delta.checked_cmp(tolerance).expect("cmp").is_le());
+            }
+
+            // Display round-trips through FromStr.
+            let rendered = a.to_string();
+            let parsed: Decimal = rendered.parse().expect("parse back");
+            assert_eq!(parsed, a);
+        }
+    }
 }
