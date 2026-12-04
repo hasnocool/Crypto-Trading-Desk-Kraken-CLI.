@@ -165,8 +165,11 @@ async fn market_analyze(
 
     // One fresh public ticker plus completed public OHLC candles. Both calls
     // use the same shared rate limiter and no authenticated route.
-    let ticker = client.ticker(&symbol).await?;
+    // Fetch completed candles first, then take the ticker snapshot. This
+    // prevents a candle closing between the two calls from appearing newer
+    // than the snapshot that will anchor the strategy candidate.
     let ohlc = client.ohlc(&symbol, interval).await?;
+    let ticker = client.ticker(&symbol).await?;
     let interval_seconds = i64::from(interval.minutes())
         .checked_mul(60)
         .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval overflow"))?;
