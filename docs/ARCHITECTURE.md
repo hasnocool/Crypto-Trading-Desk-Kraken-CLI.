@@ -25,6 +25,8 @@ Future adapters and application services must depend inward on domain contracts.
 - ExecutionMode: Research, Backtest, LocalPaper, KrakenPaper. No live mode exists.
 - AuthorizedPaperOrder: paper-only order proposal requiring a matching approved risk decision and idempotency key.
 - RiskLimits: basis-point limits validated for basic consistency.
+- PaperFill: simulated fill tied to one authorized paper order; fails closed on quantity overrun, non-positive values, negative fee, or invalid timestamp.
+- AuditEvent: append-only audit record with actor, category, summary, and correlation ID; validation fails closed.
 
 These are foundational contracts, not a complete trading model. Add fields only when a real consumer and invariant are known. Keep external JSON/API DTOs separate from domain types.
 
@@ -61,3 +63,17 @@ The planned first persistence layer is SQLite with WAL and migrations, as descri
 ## Frontend
 
 The dashboard is not part of Milestone 0. The planned dashboard is a local React/TypeScript client of a Rust API, bound to loopback by default. It must not host an embedded terminal or expose credentials.
+
+## Decision records
+
+Boundary and policy decisions live in `docs/DECISIONS/`:
+
+- ADR-0001: Rust domain-first workspace.
+- ADR-0002: Paper-only capabilities and deterministic risk authority (execution modes).
+- ADR-0003: Local-first operation and non-blocking I/O.
+- ADR-0004: Official Kraken CLI as the market-data source.
+- ADR-0005: SQLite in WAL mode as the initial persistence layer.
+- ADR-0006: Local React/TypeScript dashboard client.
+- ADR-0007: Provider-neutral model adapter abstraction.
+
+Upstream version support is governed by `docs/COMPATIBILITY.md`.
