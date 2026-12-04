@@ -189,6 +189,7 @@ pub struct AgentScorecard {
 pub struct ResearchEvaluation {
     pub evaluation_id: String,
     pub dataset: FrozenResearchManifest,
+    pub evaluation_config: EvaluationConfig,
     pub directional_threshold_bps: u16,
     pub coordinator_budget: crate::ResearchBudget,
     pub complete: bool,
@@ -318,6 +319,7 @@ pub async fn evaluate_frozen_research_set(
     Ok(ResearchEvaluation {
         evaluation_id,
         dataset: dataset.manifest.clone(),
+        evaluation_config: config,
         directional_threshold_bps: config.directional_threshold_bps,
         coordinator_budget,
         complete,
@@ -606,6 +608,8 @@ mod tests {
         assert_eq!(result.scorecards[0].correct, 1);
         assert_eq!(result.scorecards[0].accuracy_bps, 10_000);
         assert_eq!(result.dataset.case_count, 1);
+        assert_eq!(result.evaluation_config.max_total_input_tokens, 8_000);
+        assert_eq!(result.coordinator_budget, coordinator.budget());
         assert_eq!(result.unknown_cost_attempts, 0);
         let prompts = seen_prompts.lock().await;
         assert_eq!(prompts.len(), 1);

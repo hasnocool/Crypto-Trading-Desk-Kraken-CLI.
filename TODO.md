@@ -129,6 +129,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Record failed attempts with unknown provider billing separately; incomplete/over-budget runs have insufficient-evidence stance.
 - [x] Add frozen chronological research sets with SHA-256 manifests and forward-return labels isolated from prompts.
 - [x] Add per-role accuracy, coverage, confidence gap and confusion matrix evaluation.
+- [x] Retain evaluator and coordinator budget configuration in historical evaluation results.
 - [x] Document provider setup, security boundaries, limitations and ADR-0005.
 
 ### Remaining before Milestone 4 can be marked complete
@@ -137,7 +138,8 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [ ] Refresh and commit Cargo.lock after dependency resolution.
 - [x] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits and redirect rejection (execution still pending).
 - [ ] Run the fake HTTP contract tests on a Rust-enabled host and verify no-proxy/loopback isolation.
-- [ ] Add/execute complete timeout/cancellation, tool-call, over-token-limit, unknown-cost and budget-boundary tests; several baseline cases are present, but the full suite remains unexecuted.
+- [x] Add per-call timeout, session-wide cancellation and queued-not-dispatched cost-accounting tests.
+- [ ] Execute timeout/cancellation, tool-call, output-token, unknown-cost and budget-boundary tests on a Rust-enabled host; the full suite remains unexecuted.
 - [ ] Verify selected provider account pricing, model support, retention/zero-data-retention settings and structured-output behavior.
 - [ ] Add adversarial prompt-injection fixtures and validate all roles against untrusted evidence.
 - [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.

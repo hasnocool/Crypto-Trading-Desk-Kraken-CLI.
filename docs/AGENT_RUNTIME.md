@@ -55,7 +55,7 @@ Every agent output must reference the exact supplied snapshot, use the exact req
 
 \`ResearchCoordinator\` preflights unique roles, request count, estimated input size, output token reservations and worst-case token cost before dispatch. Input-size preflight uses UTF-8 bytes as a conservative upper bound for token count, including schema bytes; it is deliberately not an optimistic tokenizer estimate.
 
-Specialists run through a bounded \`buffer_unordered\` stream. Each call and the overall session have deadlines. There are no detached tasks: dropping the timed-out stream drops outstanding provider futures. Network operations use async \`reqwest\`; no synchronous file or process I/O is performed by this crate.
+Specialists run through a bounded \`buffer_unordered\` stream. Each call and the overall session have deadlines. There are no detached tasks: dropping the timed-out stream drops outstanding provider futures. Network operations use async \`reqwest\`; no synchronous file or process I/O is performed by this crate. The coordinator tracks whether each task entered dispatch, so a future cancelled while still queued is not counted as a potentially billable request.
 
 Default budget: six model calls, three concurrent calls, 48,000 total input tokens, 6,000 output tokens, 250,000 micro-USD worst-case estimate, 30-second per-call timeout and 45-second overall timeout. Callers can provide a stricter budget.
 
@@ -87,7 +87,7 @@ The deterministic strategy and risk layers remain separate. An agent's output is
 - A three-class confusion matrix (realized bullish/neutral/bearish rows, predicted bullish/neutral/bearish columns).
 - Missing outputs, provider/model/prompt provenance, usage and estimated/unknown cost.
 
-The evaluator reserves a whole-run token and cost budget before calling providers. Its evaluation ID hashes the evaluator limits, coordinator budget and provider/model/prompt configuration; the result retains the exact coordinator budget. It is a research harness, not a promotion gate by itself. Dataset construction must ensure that the forward-return label truly begins after the snapshot timestamp and uses the exact `ResearchInput.horizon_minutes`; this crate cannot independently validate the provenance of externally supplied labels.
+The evaluator reserves a whole-run token and cost budget before calling providers. Its evaluation ID hashes the evaluator limits, coordinator budget and provider/model/prompt configuration; the result retains both the exact evaluator `EvaluationConfig` and coordinator budget. It is a research harness, not a promotion gate by itself. Dataset construction must ensure that the forward-return label truly begins after the snapshot timestamp and uses the exact `ResearchInput.horizon_minutes`; this crate cannot independently validate the provenance of externally supplied labels.
 
 ## Minimal usage sketch
 

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, stream};
@@ -64,9 +65,13 @@ impl ResearchCoordinator {
         input.validate().map_err(|_| CoordinatorError::InvalidInput)?;
         self.validate_plan(&input, &specs)?;
 
-        let expected = specs.iter().enumerate()
-            .map(|(index, (spec, _))| (index, spec.role))
-            .collect::<Vec<_>>();
+        let mut expected = Vec::with_capacity(specs.len());
+        let mut started_flags = Vec::with_capacity(specs.len());
+        for (index, (spec, _)) in specs.iter().enumerate() {
+            let started = Arc::new(AtomicBool::new(false));
+            expected.push((index, spec.role, Arc::clone(&started)));
+            started_flags.push(started);
+        }
         let input = Arc::new(input);
         let concurrency = usize::from(self.budget.max_parallel);
         let call_timeout = Duration::from_millis(self.budget.call_timeout_ms);
@@ -75,7 +80,9 @@ impl ResearchCoordinator {
 
         let mut tasks = stream::iter(specs.into_iter().enumerate().map(|(index, (spec, provider))| {
             let input = Arc::clone(&input);
+            let started = Arc::clone(&started_flags[index]);
             async move {
+                started.store(true, Ordering::SeqCst);
                 let outcome = execute_agent(
                     spec, provider, input, as_of_ms, call_timeout,
                 ).await;
@@ -98,12 +105,14 @@ impl ResearchCoordinator {
         drop(tasks);
 
         let mut outcomes = Vec::with_capacity(expected.len());
-        for (index, role) in expected {
+        for (index, role, started) in expected {
             let outcome = collected.remove(&index).unwrap_or_else(|| AgentOutcome {
                 role,
                 analysis: None,
                 failure: Some(AgentFailure::CancelledBySessionTimeout),
-                cost_unknown: true,
+                // A future that never entered its wrapper could not have sent a
+                // provider request, so it must not count as unknown billed work.
+                cost_unknown: started.load(Ordering::SeqCst),
                 run: None,
             });
             outcomes.push(outcome);
@@ -262,9 +271,7 @@ async fn execute_agent(
     if response.unsupported_content_returned {
         return failed_with_run(role, AgentFailure::ProviderProtocolError, run);
     }
-    if response.provider_status == "incomplete"
-        || matches!(response.finish_reason.as_deref(), Some("length" | "max_tokens"))
-    {
+    if matches!(response.finish_reason.as_deref(), Some("length" | "max_tokens")) {
         return failed_with_run(role, AgentFailure::OutputTokenLimitExceeded, run);
     }
     if response.provider_status != "completed" {
@@ -559,6 +566,161 @@ mod tests {
     }
 
 
+
+    #[tokio::test]
+    async fn per_call_timeout_drops_the_provider_future() {
+        struct DropSignal(Arc<AtomicUsize>);
+        impl Drop for DropSignal {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        struct SlowProvider {
+            dropped: Arc<AtomicUsize>,
+        }
+        impl ModelProvider for SlowProvider {
+            fn provider_id(&self) -> &'static str { "slow-provider" }
+            fn complete<'a>(
+                &'a self,
+                _request: ProviderRequest,
+            ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+                let dropped = Arc::clone(&self.dropped);
+                Box::pin(async move {
+                    let _signal = DropSignal(dropped);
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    Err(ProviderError::Transport)
+                })
+            }
+        }
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let agents = vec![(
+            spec(SpecialistRole::Technical),
+            Arc::new(SlowProvider { dropped: Arc::clone(&dropped) })
+                as Arc<dyn ModelProvider>,
+        )];
+        let budget = ResearchBudget {
+            call_timeout_ms: 20,
+            total_timeout_ms: 250,
+            ..ResearchBudget::default()
+        };
+        let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
+        let session = coordinator.run("run-call-timeout", 1_000, input(), agents)
+            .await.expect("session");
+        assert!(!session.complete);
+        assert_eq!(session.outcomes[0].failure, Some(AgentFailure::TimedOut));
+        assert!(session.outcomes[0].cost_unknown);
+        assert_eq!(session.unknown_cost_attempts, 1);
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn session_deadline_drops_all_in_flight_provider_futures() {
+        struct DropSignal(Arc<AtomicUsize>);
+        impl Drop for DropSignal {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        struct SlowProvider {
+            dropped: Arc<AtomicUsize>,
+        }
+        impl ModelProvider for SlowProvider {
+            fn provider_id(&self) -> &'static str { "slow-session-provider" }
+            fn complete<'a>(
+                &'a self,
+                _request: ProviderRequest,
+            ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+                let dropped = Arc::clone(&self.dropped);
+                Box::pin(async move {
+                    let _signal = DropSignal(dropped);
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    Err(ProviderError::Transport)
+                })
+            }
+        }
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let agents = vec![
+            (spec(SpecialistRole::Technical),
+                Arc::new(SlowProvider { dropped: Arc::clone(&dropped) }) as Arc<dyn ModelProvider>),
+            (spec(SpecialistRole::MarketRegime),
+                Arc::new(SlowProvider { dropped: Arc::clone(&dropped) }) as Arc<dyn ModelProvider>),
+        ];
+        let budget = ResearchBudget {
+            max_parallel: 2,
+            call_timeout_ms: 5_000,
+            total_timeout_ms: 25,
+            ..ResearchBudget::default()
+        };
+        let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
+        let session = coordinator.run("run-session-timeout", 1_000, input(), agents)
+            .await.expect("session");
+        assert!(!session.complete);
+        assert!(session.outcomes.iter().all(|outcome| {
+            outcome.failure == Some(AgentFailure::CancelledBySessionTimeout)
+                && outcome.cost_unknown
+        }));
+        assert_eq!(session.unknown_cost_attempts, 2);
+        assert_eq!(dropped.load(Ordering::SeqCst), 2);
+        assert_eq!(session.summary.stance, SummaryStance::InsufficientEvidence);
+    }
+
+
+    #[tokio::test]
+    async fn session_timeout_does_not_count_queued_never_started_agents_as_billable() {
+        struct DropSignal(Arc<AtomicUsize>);
+        impl Drop for DropSignal {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        struct SlowProvider {
+            dropped: Arc<AtomicUsize>,
+        }
+        impl ModelProvider for SlowProvider {
+            fn provider_id(&self) -> &'static str { "queued-timeout-provider" }
+            fn complete<'a>(
+                &'a self,
+                _request: ProviderRequest,
+            ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+                let dropped = Arc::clone(&self.dropped);
+                Box::pin(async move {
+                    let _signal = DropSignal(dropped);
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    Err(ProviderError::Transport)
+                })
+            }
+        }
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let make_provider = || {
+            Arc::new(SlowProvider { dropped: Arc::clone(&dropped) }) as Arc<dyn ModelProvider>
+        };
+        let agents = vec![
+            (spec(SpecialistRole::Technical), make_provider()),
+            (spec(SpecialistRole::MarketRegime), make_provider()),
+            (spec(SpecialistRole::RiskCritic), make_provider()),
+        ];
+        let budget = ResearchBudget {
+            max_parallel: 1,
+            call_timeout_ms: 5_000,
+            total_timeout_ms: 25,
+            ..ResearchBudget::default()
+        };
+        let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
+        let session = coordinator.run("run-queued-timeout", 1_000, input(), agents)
+            .await.expect("session");
+        assert!(!session.complete);
+        assert_eq!(session.unknown_cost_attempts, 1);
+        assert_eq!(
+            session.outcomes.iter().filter(|outcome| outcome.cost_unknown).count(),
+            1,
+        );
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+        assert!(session.outcomes.iter().skip(1).all(|outcome| {
+            outcome.failure == Some(AgentFailure::CancelledBySessionTimeout)
+                && !outcome.cost_unknown
+        }));
+    }
+
     #[tokio::test]
     async fn provider_transport_failure_marks_cost_as_unknown() {
         struct FailingProvider;
@@ -589,7 +751,7 @@ mod tests {
 
 
     #[tokio::test]
-    async fn gemini_incomplete_status_is_rejected_but_reported_usage_is_retained() {
+    async fn gemini_incomplete_status_is_provider_incomplete_and_usage_is_retained() {
         struct IncompleteProvider;
         impl ModelProvider for IncompleteProvider {
             fn provider_id(&self) -> &'static str { "gemini-incomplete" }
@@ -620,7 +782,7 @@ mod tests {
             .await.expect("session");
         let outcome = &session.outcomes[0];
         assert!(!session.complete);
-        assert_eq!(outcome.failure, Some(AgentFailure::OutputTokenLimitExceeded));
+        assert_eq!(outcome.failure, Some(AgentFailure::ProviderIncomplete));
         assert!(!outcome.cost_unknown);
         let record = outcome.run.as_ref().expect("usage record");
         assert_eq!(record.provider_status, "incomplete");
