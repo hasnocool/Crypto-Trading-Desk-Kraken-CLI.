@@ -15,11 +15,15 @@ pub enum PaperSessionError {
 }
 
 impl From<PaperError> for PaperSessionError {
-    fn from(value: PaperError) -> Self { Self::Paper(value) }
+    fn from(value: PaperError) -> Self {
+        Self::Paper(value)
+    }
 }
 
 impl From<JournalError> for PaperSessionError {
-    fn from(value: JournalError) -> Self { Self::Journal(value) }
+    fn from(value: JournalError) -> Self {
+        Self::Journal(value)
+    }
 }
 
 impl std::fmt::Display for PaperSessionError {
@@ -52,7 +56,11 @@ impl PaperSession {
             .map_err(|error| PaperSessionError::Paper(PaperError::Ledger(error)))?;
         let broker = PaperBroker::new(config, ledger).map_err(PaperSessionError::Paper)?;
         store.save(broker.ledger()).await?;
-        Ok(Self { broker, store, persistence_failed: false })
+        Ok(Self {
+            broker,
+            store,
+            persistence_failed: false,
+        })
     }
 
     pub async fn open(
@@ -61,12 +69,22 @@ impl PaperSession {
     ) -> Result<Self, PaperSessionError> {
         let ledger = store.load().await?.ok_or(PaperSessionError::NotFound)?;
         let broker = PaperBroker::new(config, ledger).map_err(PaperSessionError::Paper)?;
-        Ok(Self { broker, store, persistence_failed: false })
+        Ok(Self {
+            broker,
+            store,
+            persistence_failed: false,
+        })
     }
 
-    pub fn ledger(&self) -> &PaperLedger { self.broker.ledger() }
-    pub const fn config(&self) -> PaperConfig { self.broker.config() }
-    pub const fn persistence_failed(&self) -> bool { self.persistence_failed }
+    pub fn ledger(&self) -> &PaperLedger {
+        self.broker.ledger()
+    }
+    pub const fn config(&self) -> PaperConfig {
+        self.broker.config()
+    }
+    pub const fn persistence_failed(&self) -> bool {
+        self.persistence_failed
+    }
 
     fn ensure_writable(&self) -> Result<(), PaperSessionError> {
         if self.persistence_failed {
@@ -107,7 +125,9 @@ impl PaperSession {
         now_ms: i64,
     ) -> Result<MarketProcessingResult, PaperSessionError> {
         self.ensure_writable()?;
-        let result = self.broker.process_market(snapshot, available_base_quantity, now_ms);
+        let result = self
+            .broker
+            .process_market(snapshot, available_base_quantity, now_ms);
         self.persist_after(result).await
     }
 
@@ -158,12 +178,15 @@ mod tests {
         let path = std::env::temp_dir().join(format!("paper-session-{}.jsonl", std::process::id()));
         let store = PaperJournalStore::new(path.clone());
         let mut session = PaperSession::create(PaperConfig::default(), store, d("10000"), 1)
-            .await.expect("create");
+            .await
+            .expect("create");
         session.kill("unit test", 2).await.expect("kill");
         assert!(session.ledger().is_killed());
 
-        let reopened = PaperSession::open(PaperConfig::default(), PaperJournalStore::new(path.clone()))
-            .await.expect("open");
+        let reopened =
+            PaperSession::open(PaperConfig::default(), PaperJournalStore::new(path.clone()))
+                .await
+                .expect("open");
         assert!(reopened.ledger().is_killed());
         assert!(matches!(
             PaperSession::create(
@@ -171,7 +194,8 @@ mod tests {
                 PaperJournalStore::new(&path),
                 d("10000"),
                 3,
-            ).await,
+            )
+            .await,
             Err(PaperSessionError::AlreadyExists)
         ));
         tokio::fs::remove_file(path).await.expect("cleanup");

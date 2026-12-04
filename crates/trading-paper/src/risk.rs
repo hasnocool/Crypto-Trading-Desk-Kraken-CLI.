@@ -31,7 +31,9 @@ pub struct PaperConfig {
 
 impl PaperConfig {
     pub fn validate(self) -> Result<Self, RiskConfigError> {
-        self.risk_limits.validate().map_err(|_| RiskConfigError::InvalidRiskLimits)?;
+        self.risk_limits
+            .validate()
+            .map_err(|_| RiskConfigError::InvalidRiskLimits)?;
         let costs = u32::from(self.execution.half_spread_bps)
             .checked_add(u32::from(self.execution.slippage_bps))
             .ok_or(RiskConfigError::InvalidExecutionAssumptions)?;
@@ -120,15 +122,21 @@ impl RiskRejection {
             Self::TradingKilled => "paper trading kill switch is latched",
             Self::DailyLossLimit => "daily equity drawdown limit has been reached",
             Self::MaximumPositions => "maximum concurrent position count has been reached",
-            Self::InvalidTickPrice => "candidate entry cannot be represented at the configured tick size",
+            Self::InvalidTickPrice => {
+                "candidate entry cannot be represented at the configured tick size"
+            }
             Self::SpreadTooWide => "quoted bid/ask spread exceeds the configured maximum",
             Self::NoRiskBudget => "no positive trade risk budget remains",
             Self::OpenRiskLimit => "open portfolio risk limit leaves no capacity",
             Self::AssetExposureLimit => "single-asset notional limit leaves no capacity",
             Self::InsufficientCash => "available quote cash cannot fund the minimum order",
-            Self::BelowMinimumNotional => "risk-sized order is below the configured minimum notional",
+            Self::BelowMinimumNotional => {
+                "risk-sized order is below the configured minimum notional"
+            }
             Self::ArithmeticOverflow => "checked decimal arithmetic failed",
-            Self::OrderAuthorizationFailed => "paper-order authorization contract rejected the request",
+            Self::OrderAuthorizationFailed => {
+                "paper-order authorization contract rejected the request"
+            }
         }
     }
 }
@@ -174,8 +182,7 @@ pub struct RiskAssessment {
 
 impl RiskAssessment {
     pub fn is_approved(&self) -> bool {
-        self.authorization.is_some()
-            && self.decision.kind == RiskDecisionKind::Approved
+        self.authorization.is_some() && self.decision.kind == RiskDecisionKind::Approved
     }
 }
 
@@ -185,7 +192,9 @@ pub struct RiskEngine {
 
 impl RiskEngine {
     pub fn new(config: PaperConfig) -> Result<Self, RiskConfigError> {
-        Ok(Self { config: config.validate()? })
+        Ok(Self {
+            config: config.validate()?,
+        })
     }
 
     pub const fn config(&self) -> PaperConfig {
@@ -246,7 +255,10 @@ impl RiskEngine {
         let (Some(bid), Some(ask)) = (snapshot.bid, snapshot.ask) else {
             return rejected(candidate, vec![RiskRejection::InvalidSnapshot]);
         };
-        if !bid.is_positive() || !ask.is_positive() || ask.checked_cmp(bid).is_none_or(|v| v.is_lt()) {
+        if !bid.is_positive()
+            || !ask.is_positive()
+            || ask.checked_cmp(bid).is_none_or(|v| v.is_lt())
+        {
             return rejected(candidate, vec![RiskRejection::InvalidSnapshot]);
         }
 
@@ -262,13 +274,16 @@ impl RiskEngine {
         else {
             return rejected(candidate, vec![RiskRejection::ArithmeticOverflow]);
         };
-        if spread_bps.checked_cmp(dec(i128::from(self.config.max_spread_bps), 0))
+        if spread_bps
+            .checked_cmp(dec(i128::from(self.config.max_spread_bps), 0))
             .is_none_or(|value| value.is_gt())
         {
             return rejected(candidate, vec![RiskRejection::SpreadTooWide]);
         }
 
-        let Some(limit_price) = round_down_to_tick(candidate.entry, self.config.execution.tick_size) else {
+        let Some(limit_price) =
+            round_down_to_tick(candidate.entry, self.config.execution.tick_size)
+        else {
             return rejected(candidate, vec![RiskRejection::InvalidTickPrice]);
         };
         let Some(risk_per_unit) = limit_price.checked_sub(candidate.stop) else {
@@ -307,7 +322,9 @@ impl RiskEngine {
             return rejected(candidate, vec![RiskRejection::OpenRiskLimit]);
         }
 
-        let Some(asset_notional_before) = portfolio.asset_notional(snapshot.instrument.symbol()).ok() else {
+        let Some(asset_notional_before) =
+            portfolio.asset_notional(snapshot.instrument.symbol()).ok()
+        else {
             return rejected(candidate, vec![RiskRejection::ArithmeticOverflow]);
         };
         let Some(max_asset_notional) = bps_of(
@@ -326,7 +343,9 @@ impl RiskEngine {
         let Some(risk_quantity) = div_floor_to_scale(risk_budget, risk_per_unit, SCALE) else {
             return rejected(candidate, vec![RiskRejection::ArithmeticOverflow]);
         };
-        let Some(open_risk_quantity) = div_floor_to_scale(open_risk_remaining, risk_per_unit, SCALE) else {
+        let Some(open_risk_quantity) =
+            div_floor_to_scale(open_risk_remaining, risk_per_unit, SCALE)
+        else {
             return rejected(candidate, vec![RiskRejection::ArithmeticOverflow]);
         };
         let Some(asset_quantity) = div_floor_to_scale(asset_capacity, limit_price, SCALE) else {
@@ -358,7 +377,12 @@ impl RiskEngine {
             return rejected(candidate, vec![RiskRejection::ArithmeticOverflow]);
         };
 
-        let quantity = min_decimal([risk_quantity, open_risk_quantity, asset_quantity, cash_quantity]);
+        let quantity = min_decimal([
+            risk_quantity,
+            open_risk_quantity,
+            asset_quantity,
+            cash_quantity,
+        ]);
         if !quantity.is_positive() {
             let reason = if !portfolio.cash().is_positive() {
                 RiskRejection::InsufficientCash
@@ -370,7 +394,10 @@ impl RiskEngine {
         let Some(notional) = mul(quantity, limit_price) else {
             return rejected(candidate, vec![RiskRejection::ArithmeticOverflow]);
         };
-        if notional.checked_cmp(self.config.minimum_notional).is_none_or(|v| v.is_lt()) {
+        if notional
+            .checked_cmp(self.config.minimum_notional)
+            .is_none_or(|v| v.is_lt())
+        {
             return rejected(candidate, vec![RiskRejection::BelowMinimumNotional]);
         }
         let Some(estimated_entry_fee) = bps_ceil_of(notional, self.config.execution.fee_bps) else {
@@ -423,7 +450,10 @@ impl RiskEngine {
 }
 
 fn rejected(candidate: &TradeCandidate, rejections: Vec<RiskRejection>) -> RiskAssessment {
-    let reasons = rejections.iter().map(|value| value.message().to_owned()).collect();
+    let reasons = rejections
+        .iter()
+        .map(|value| value.message().to_owned())
+        .collect();
     RiskAssessment {
         decision: RiskDecision {
             candidate_id: candidate.candidate_id.clone(),
@@ -467,8 +497,13 @@ fn midpoint(bid: Decimal, ask: Decimal) -> Option<Decimal> {
     bid.checked_add(ask)?.checked_div_to_scale(dec(2, 0), SCALE)
 }
 
-fn div_floor_to_scale(numerator: Decimal, denominator: Decimal, output_scale: u32) -> Option<Decimal> {
-    if numerator.coefficient() < 0 || denominator.coefficient() <= 0
+fn div_floor_to_scale(
+    numerator: Decimal,
+    denominator: Decimal,
+    output_scale: u32,
+) -> Option<Decimal> {
+    if numerator.coefficient() < 0
+        || denominator.coefficient() <= 0
         || output_scale > Decimal::MAX_SCALE
     {
         return None;
@@ -482,11 +517,21 @@ fn div_floor_to_scale(numerator: Decimal, denominator: Decimal, output_scale: u3
     let numerator = u128::try_from(numerator.coefficient()).ok()?;
     let denominator = u128::try_from(denominator.coefficient()).ok()?;
     let (scaled_numerator, scaled_denominator) = if exponent >= 0 {
-        (numerator.checked_mul(pow10(u32::try_from(exponent).ok()?)?)?, denominator)
+        (
+            numerator.checked_mul(pow10(u32::try_from(exponent).ok()?)?)?,
+            denominator,
+        )
     } else {
-        (numerator, denominator.checked_mul(pow10(u32::try_from(exponent.checked_neg()?).ok()?)?)?)
+        (
+            numerator,
+            denominator.checked_mul(pow10(u32::try_from(exponent.checked_neg()?).ok()?)?)?,
+        )
     };
-    Decimal::new(i128::try_from(scaled_numerator / scaled_denominator).ok()?, output_scale).ok()
+    Decimal::new(
+        i128::try_from(scaled_numerator / scaled_denominator).ok()?,
+        output_scale,
+    )
+    .ok()
 }
 
 fn pow10(power: u32) -> Option<u128> {
@@ -498,13 +543,19 @@ fn pow10(power: u32) -> Option<u128> {
 }
 
 fn min_decimal<const N: usize>(values: [Decimal; N]) -> Decimal {
-    values.into_iter().skip(1).fold(values[0], |current, value| {
-        if value.checked_cmp(current).is_some_and(|ordering| ordering.is_lt()) {
-            value
-        } else {
-            current
-        }
-    })
+    values
+        .into_iter()
+        .skip(1)
+        .fold(values[0], |current, value| {
+            if value
+                .checked_cmp(current)
+                .is_some_and(|ordering| ordering.is_lt())
+            {
+                value
+            } else {
+                current
+            }
+        })
 }
 
 fn round_down_to_tick(value: Decimal, tick: Decimal) -> Option<Decimal> {
@@ -514,7 +565,9 @@ fn round_down_to_tick(value: Decimal, tick: Decimal) -> Option<Decimal> {
     let units = value.checked_div_to_scale(tick, 0)?;
     let mut rounded = units.checked_mul_to_scale(tick, SCALE)?;
     if rounded.checked_cmp(value)?.is_gt() {
-        rounded = units.checked_sub(dec(1, 0))?.checked_mul_to_scale(tick, SCALE)?;
+        rounded = units
+            .checked_sub(dec(1, 0))?
+            .checked_mul_to_scale(tick, SCALE)?;
     }
     (rounded.is_positive()).then_some(rounded)
 }
@@ -527,8 +580,8 @@ mod tests {
     use crate::PaperLedger;
     use std::str::FromStr;
     use trading_domain::{
-        CandidateId, CandidateSide, DataQuality, Decimal, InstrumentId, MarketSnapshot,
-        StrategyId, TradeCandidate, Venue,
+        CandidateId, CandidateSide, DataQuality, Decimal, InstrumentId, MarketSnapshot, StrategyId,
+        TradeCandidate, Venue,
     };
 
     fn d(value: &str) -> Decimal {
@@ -538,7 +591,8 @@ mod tests {
     fn candidate() -> TradeCandidate {
         TradeCandidate {
             candidate_id: CandidateId::new("candidate-1").expect("candidate id"),
-            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD").expect("instrument"),
+            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD")
+                .expect("instrument"),
             strategy_id: StrategyId::new("breakout").expect("strategy"),
             strategy_version: "1.0.0".to_owned(),
             snapshot_id: "snapshot-1".to_owned(),
@@ -573,8 +627,12 @@ mod tests {
         let result = engine.review(&candidate(), &snapshot(), &ledger, 2_100);
         assert!(result.is_approved(), "{:?}", result.rejections);
         let sizing = result.sizing.expect("sizing");
-        assert!(sizing.open_risk_after.checked_cmp(sizing.risk_budget)
-            .is_some_and(|value| value.is_le()));
+        assert!(
+            sizing
+                .open_risk_after
+                .checked_cmp(sizing.risk_budget)
+                .is_some_and(|value| value.is_le())
+        );
         assert!(sizing.notional.is_positive());
     }
 
@@ -587,7 +645,11 @@ mod tests {
         let mut wrong = snapshot();
         wrong.snapshot_id = "other".to_owned();
         let mismatched = engine.review(&candidate(), &wrong, &ledger, 2_100);
-        assert!(mismatched.rejections.contains(&RiskRejection::SnapshotMismatch));
+        assert!(
+            mismatched
+                .rejections
+                .contains(&RiskRejection::SnapshotMismatch)
+        );
     }
 
     #[test]
@@ -595,11 +657,19 @@ mod tests {
         let mut ledger = PaperLedger::new(d("10000"), 2_100).expect("ledger");
         ledger.pause("operator pause", 2_200).expect("pause");
         let engine = RiskEngine::new(PaperConfig::default()).expect("engine");
-        assert!(engine.review(&candidate(), &snapshot(), &ledger, 2_300)
-            .rejections.contains(&RiskRejection::TradingPaused));
+        assert!(
+            engine
+                .review(&candidate(), &snapshot(), &ledger, 2_300)
+                .rejections
+                .contains(&RiskRejection::TradingPaused)
+        );
         ledger.kill("operator kill", 2_400).expect("kill");
-        assert!(engine.review(&candidate(), &snapshot(), &ledger, 2_500)
-            .rejections.contains(&RiskRejection::TradingKilled));
+        assert!(
+            engine
+                .review(&candidate(), &snapshot(), &ledger, 2_500)
+                .rejections
+                .contains(&RiskRejection::TradingKilled)
+        );
     }
     #[test]
     fn wide_spread_is_a_specific_risk_rejection() {
@@ -616,8 +686,10 @@ mod tests {
     fn floor_division_never_rounds_position_size_up() {
         let result = super::div_floor_to_scale(d("1"), d("3"), 6).expect("division");
         assert_eq!(result.to_string(), "0.333333");
-        assert!(result.checked_mul_to_scale(d("3"), 6)
-            .is_some_and(|value| value.checked_cmp(d("1")).is_some_and(|order| order.is_le())));
+        assert!(
+            result
+                .checked_mul_to_scale(d("3"), 6)
+                .is_some_and(|value| value.checked_cmp(d("1")).is_some_and(|order| order.is_le()))
+        );
     }
-
 }

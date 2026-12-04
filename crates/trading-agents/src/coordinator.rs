@@ -7,14 +7,12 @@ use futures_util::{StreamExt, stream};
 use tokio::time::timeout;
 
 use crate::contracts::{
-    AgentFailure, AgentOutcome, AgentRunRecord, AgentSpec, AgentStance, ResearchBudget,
-    ResearchInput, ResearchSession, ResearchSummary, SpecialistRole, SummaryStance,
-    parse_analysis, valid_identifier, MAX_SPECIALISTS,
+    AgentFailure, AgentOutcome, AgentRunRecord, AgentSpec, AgentStance, MAX_SPECIALISTS,
+    ResearchBudget, ResearchInput, ResearchSession, ResearchSummary, SpecialistRole, SummaryStance,
+    parse_analysis, valid_identifier,
 };
 use crate::prompt::{system_prompt, user_prompt};
-use crate::providers::{
-    ModelProvider, ProviderError, ProviderRequest, ProviderUsage,
-};
+use crate::providers::{ModelProvider, ProviderError, ProviderRequest, ProviderUsage};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CoordinatorError {
@@ -32,12 +30,17 @@ pub struct ResearchCoordinator {
 }
 
 impl ResearchCoordinator {
-    pub const fn budget(&self) -> ResearchBudget { self.budget }
+    pub const fn budget(&self) -> ResearchBudget {
+        self.budget
+    }
 
     pub fn new(budget: ResearchBudget) -> Result<Self, CoordinatorError> {
-        if budget.max_requests == 0 || budget.max_parallel == 0
-            || budget.call_timeout_ms == 0 || budget.total_timeout_ms == 0
-            || budget.max_total_input_tokens == 0 || budget.max_total_output_tokens == 0
+        if budget.max_requests == 0
+            || budget.max_parallel == 0
+            || budget.call_timeout_ms == 0
+            || budget.total_timeout_ms == 0
+            || budget.max_total_input_tokens == 0
+            || budget.max_total_output_tokens == 0
             || budget.max_total_cost_micro_usd == 0
             || budget.max_parallel > 8
         {
@@ -58,11 +61,15 @@ impl ResearchCoordinator {
         specs: Vec<(AgentSpec, Arc<dyn ModelProvider>)>,
     ) -> Result<ResearchSession, CoordinatorError> {
         let run_id = run_id.into();
-        if !valid_identifier(&run_id, 128) { return Err(CoordinatorError::InvalidRunId); }
+        if !valid_identifier(&run_id, 128) {
+            return Err(CoordinatorError::InvalidRunId);
+        }
         if as_of_ms < 0 || as_of_ms != input.observed_at_ms {
             return Err(CoordinatorError::InvalidTimestamp);
         }
-        input.validate().map_err(|_| CoordinatorError::InvalidInput)?;
+        input
+            .validate()
+            .map_err(|_| CoordinatorError::InvalidInput)?;
         self.validate_plan(&input, &specs)?;
 
         let mut expected = Vec::with_capacity(specs.len());
@@ -78,24 +85,30 @@ impl ResearchCoordinator {
         let total_timeout = Duration::from_millis(self.budget.total_timeout_ms);
         let start = Instant::now();
 
-        let mut tasks = stream::iter(specs.into_iter().enumerate().map(|(index, (spec, provider))| {
-            let input = Arc::clone(&input);
-            let started = Arc::clone(&started_flags[index]);
-            async move {
-                started.store(true, Ordering::SeqCst);
-                let outcome = execute_agent(
-                    spec, provider, input, as_of_ms, call_timeout,
-                ).await;
-                (index, outcome)
-            }
-        })).buffer_unordered(concurrency);
+        let mut tasks = stream::iter(specs.into_iter().enumerate().map(
+            |(index, (spec, provider))| {
+                let input = Arc::clone(&input);
+                let started = Arc::clone(&started_flags[index]);
+                async move {
+                    started.store(true, Ordering::SeqCst);
+                    let outcome =
+                        execute_agent(spec, provider, input, as_of_ms, call_timeout).await;
+                    (index, outcome)
+                }
+            },
+        ))
+        .buffer_unordered(concurrency);
 
         let mut collected = BTreeMap::new();
         loop {
             let remaining = total_timeout.saturating_sub(start.elapsed());
-            if remaining.is_zero() { break; }
+            if remaining.is_zero() {
+                break;
+            }
             match timeout(remaining, tasks.next()).await {
-                Ok(Some((index, outcome))) => { collected.insert(index, outcome); }
+                Ok(Some((index, outcome))) => {
+                    collected.insert(index, outcome);
+                }
                 Ok(None) => break,
                 Err(_) => break,
             }
@@ -121,19 +134,34 @@ impl ResearchCoordinator {
         let total_latency_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         let mut summary = summarize(&outcomes);
         let all_succeeded = outcomes.iter().all(|outcome| outcome.analysis.is_some());
-        let input_tokens = outcomes.iter().filter_map(|outcome| outcome.run.as_ref())
-            .try_fold(0_u64, |total, record| total.checked_add(record.usage.input_tokens))
+        let input_tokens = outcomes
+            .iter()
+            .filter_map(|outcome| outcome.run.as_ref())
+            .try_fold(0_u64, |total, record| {
+                total.checked_add(record.usage.input_tokens)
+            })
             .ok_or(CoordinatorError::BudgetExceeded)?;
-        let output_tokens = outcomes.iter().filter_map(|outcome| outcome.run.as_ref())
-            .try_fold(0_u64, |total, record| total.checked_add(record.usage.output_tokens))
+        let output_tokens = outcomes
+            .iter()
+            .filter_map(|outcome| outcome.run.as_ref())
+            .try_fold(0_u64, |total, record| {
+                total.checked_add(record.usage.output_tokens)
+            })
             .ok_or(CoordinatorError::BudgetExceeded)?;
-        let estimated_cost_micro_usd = outcomes.iter().filter_map(|outcome| outcome.run.as_ref())
+        let estimated_cost_micro_usd = outcomes
+            .iter()
+            .filter_map(|outcome| outcome.run.as_ref())
             .try_fold(0_u64, |total, record| {
                 total.checked_add(record.estimated_cost_micro_usd)
-            }).ok_or(CoordinatorError::BudgetExceeded)?;
+            })
+            .ok_or(CoordinatorError::BudgetExceeded)?;
         let unknown_cost_attempts = u16::try_from(
-            outcomes.iter().filter(|outcome| outcome.cost_unknown).count()
-        ).unwrap_or(u16::MAX);
+            outcomes
+                .iter()
+                .filter(|outcome| outcome.cost_unknown)
+                .count(),
+        )
+        .unwrap_or(u16::MAX);
         let budget_exceeded = input_tokens > self.budget.max_total_input_tokens
             || output_tokens > self.budget.max_total_output_tokens
             || estimated_cost_micro_usd > self.budget.max_total_cost_micro_usd;
@@ -166,7 +194,8 @@ impl ResearchCoordinator {
         input: &ResearchInput,
         specs: &[(AgentSpec, Arc<dyn ModelProvider>)],
     ) -> Result<(), CoordinatorError> {
-        if specs.is_empty() || specs.len() > MAX_SPECIALISTS
+        if specs.is_empty()
+            || specs.len() > MAX_SPECIALISTS
             || specs.len() > usize::from(self.budget.max_requests)
         {
             return Err(CoordinatorError::InvalidBindings);
@@ -180,15 +209,19 @@ impl ResearchCoordinator {
             if !roles.insert(spec.role)
                 || !valid_identifier(&spec.model_id, 128)
                 || !valid_identifier(&spec.prompt_version, 64)
-                || spec.max_input_tokens == 0 || spec.max_output_tokens == 0
+                || spec.max_input_tokens == 0
+                || spec.max_output_tokens == 0
             {
                 return Err(CoordinatorError::InvalidBindings);
             }
             let sys = system_prompt(spec.role, &spec.prompt_version);
             let usr = user_prompt(input, spec.role);
             let schema_bytes = serde_json::to_vec(&crate::response_json_schema())
-                .map_err(|_| CoordinatorError::InputTooLarge)?.len();
-            let estimated_prompt_bytes = sys.len().checked_add(usr.len())
+                .map_err(|_| CoordinatorError::InputTooLarge)?
+                .len();
+            let estimated_prompt_bytes = sys
+                .len()
+                .checked_add(usr.len())
                 .and_then(|value| value.checked_add(schema_bytes))
                 .ok_or(CoordinatorError::InputTooLarge)?;
             // Conservative preflight: UTF-8 bytes are an upper bound for
@@ -198,15 +231,21 @@ impl ResearchCoordinator {
             if estimated_input_tokens > u64::from(spec.max_input_tokens) {
                 return Err(CoordinatorError::InputTooLarge);
             }
-            total_input = total_input.checked_add(u64::from(spec.max_input_tokens))
+            total_input = total_input
+                .checked_add(u64::from(spec.max_input_tokens))
                 .ok_or(CoordinatorError::BudgetExceeded)?;
-            total_output = total_output.checked_add(u64::from(spec.max_output_tokens))
+            total_output = total_output
+                .checked_add(u64::from(spec.max_output_tokens))
                 .ok_or(CoordinatorError::BudgetExceeded)?;
-            let worst_case = spec.pricing.cost_micro_usd(ProviderUsage {
-                input_tokens: u64::from(spec.max_input_tokens),
-                output_tokens: u64::from(spec.max_output_tokens),
-            }).ok_or(CoordinatorError::BudgetExceeded)?;
-            reserved_cost = reserved_cost.checked_add(worst_case)
+            let worst_case = spec
+                .pricing
+                .cost_micro_usd(ProviderUsage {
+                    input_tokens: u64::from(spec.max_input_tokens),
+                    output_tokens: u64::from(spec.max_output_tokens),
+                })
+                .ok_or(CoordinatorError::BudgetExceeded)?;
+            reserved_cost = reserved_cost
+                .checked_add(worst_case)
                 .ok_or(CoordinatorError::BudgetExceeded)?;
         }
         if total_input > self.budget.max_total_input_tokens
@@ -271,7 +310,10 @@ async fn execute_agent(
     if response.unsupported_content_returned {
         return failed_with_run(role, AgentFailure::ProviderProtocolError, run);
     }
-    if matches!(response.finish_reason.as_deref(), Some("length" | "max_tokens")) {
+    if matches!(
+        response.finish_reason.as_deref(),
+        Some("length" | "max_tokens")
+    ) {
         return failed_with_run(role, AgentFailure::OutputTokenLimitExceeded, run);
     }
     if response.provider_status != "completed" {
@@ -285,7 +327,11 @@ async fn execute_agent(
     }
     let allowed_evidence = input.evidence_ids();
     let analysis = match parse_analysis(
-        &response.content, role, &input.snapshot_id, input.horizon_minutes, &allowed_evidence,
+        &response.content,
+        role,
+        &input.snapshot_id,
+        input.horizon_minutes,
+        &allowed_evidence,
     ) {
         Ok(value) => value,
         Err(crate::contracts::ParseError::InvalidJson) => {
@@ -315,7 +361,11 @@ async fn execute_agent(
 
 fn failed(role: SpecialistRole, failure: AgentFailure) -> AgentOutcome {
     AgentOutcome {
-        role, analysis: None, failure: Some(failure), cost_unknown: true, run: None,
+        role,
+        analysis: None,
+        failure: Some(failure),
+        cost_unknown: true,
+        run: None,
     }
 }
 
@@ -325,7 +375,11 @@ fn failed_with_run(
     run: AgentRunRecord,
 ) -> AgentOutcome {
     AgentOutcome {
-        role, analysis: None, failure: Some(failure), cost_unknown: false, run: Some(run),
+        role,
+        analysis: None,
+        failure: Some(failure),
+        cost_unknown: false,
+        run: Some(run),
     }
 }
 
@@ -336,7 +390,9 @@ fn map_provider_error(error: ProviderError) -> AgentFailure {
         ProviderError::HttpStatus(401 | 403) => AgentFailure::ProviderRejected,
         ProviderError::HttpStatus(429 | 500..=599) => AgentFailure::ProviderUnavailable,
         ProviderError::HttpStatus(_) => AgentFailure::ProviderProtocolError,
-        ProviderError::ResponseTooLarge | ProviderError::InvalidResponse => AgentFailure::ProviderProtocolError,
+        ProviderError::ResponseTooLarge | ProviderError::InvalidResponse => {
+            AgentFailure::ProviderProtocolError
+        }
         ProviderError::ToolUseBlocked => AgentFailure::ToolUseBlocked,
     }
 }
@@ -358,7 +414,10 @@ fn summarize(outcomes: &[AgentOutcome]) -> ResearchSummary {
     let incomplete = usize::from(successful) != outcomes.len();
     let disagreement = bullish > 0 && bearish > 0;
     let (stance, largest) = if incomplete || successful == 0 {
-        (SummaryStance::InsufficientEvidence, bullish.max(neutral).max(bearish))
+        (
+            SummaryStance::InsufficientEvidence,
+            bullish.max(neutral).max(bearish),
+        )
     } else if bullish > successful / 2 {
         (SummaryStance::Bullish, bullish)
     } else if bearish > successful / 2 {
@@ -391,18 +450,20 @@ fn summarize(outcomes: &[AgentOutcome]) -> ResearchSummary {
 mod tests {
     #![allow(clippy::expect_used)]
 
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use futures_util::future::BoxFuture;
     use serde_json::json;
 
     use crate::contracts::{
-        AgentSpec, EvidenceItem, ModelPricing, ResearchBudget, ResearchInput,
-        SpecialistRole, AGENT_SCHEMA_VERSION,
+        AGENT_SCHEMA_VERSION, AgentSpec, EvidenceItem, ModelPricing, ResearchBudget, ResearchInput,
+        SpecialistRole,
     };
-    use crate::providers::{ModelProvider, ProviderError, ProviderRequest, ProviderResponse, ProviderUsage};
+    use crate::providers::{
+        ModelProvider, ProviderError, ProviderRequest, ProviderResponse, ProviderUsage,
+    };
 
     use super::ResearchCoordinator;
     use trading_domain::{InstrumentId, Venue};
@@ -415,7 +476,9 @@ mod tests {
     }
 
     impl ModelProvider for FakeProvider {
-        fn provider_id(&self) -> &'static str { "fake" }
+        fn provider_id(&self) -> &'static str {
+            "fake"
+        }
 
         fn complete<'a>(
             &'a self,
@@ -445,7 +508,10 @@ mod tests {
                 };
                 Ok(ProviderResponse {
                     content,
-                    usage: ProviderUsage { input_tokens: 100, output_tokens: 50 },
+                    usage: ProviderUsage {
+                        input_tokens: 100,
+                        output_tokens: 50,
+                    },
                     provider_status: "completed".to_owned(),
                     finish_reason: Some("stop".to_owned()),
                     tool_calls_returned: false,
@@ -486,7 +552,6 @@ mod tests {
         }
     }
 
-
     #[tokio::test]
     async fn coordinator_rejects_a_reference_time_that_differs_from_snapshot_time() {
         let agents = vec![(
@@ -498,10 +563,12 @@ mod tests {
                 invalid_output: false,
             }) as Arc<dyn ModelProvider>,
         )];
-        let coordinator = ResearchCoordinator::new(ResearchBudget::default())
-            .expect("coordinator");
+        let coordinator = ResearchCoordinator::new(ResearchBudget::default()).expect("coordinator");
         assert_eq!(
-            coordinator.run("wrong-as-of", 1_001, input(), agents).await.err(),
+            coordinator
+                .run("wrong-as-of", 1_001, input(), agents)
+                .await
+                .err(),
             Some(super::CoordinatorError::InvalidTimestamp),
         );
     }
@@ -510,28 +577,40 @@ mod tests {
     async fn orchestration_is_bounded_and_snapshot_provenance_is_preserved() {
         let active = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
-        let make = || Arc::new(FakeProvider {
-            active: Arc::clone(&active),
-            peak: Arc::clone(&peak),
-            delay: Duration::from_millis(10),
-            invalid_output: false,
-        }) as Arc<dyn ModelProvider>;
+        let make = || {
+            Arc::new(FakeProvider {
+                active: Arc::clone(&active),
+                peak: Arc::clone(&peak),
+                delay: Duration::from_millis(10),
+                invalid_output: false,
+            }) as Arc<dyn ModelProvider>
+        };
         let agents = vec![
             (spec(SpecialistRole::MarketRegime), make()),
             (spec(SpecialistRole::Technical), make()),
             (spec(SpecialistRole::RiskCritic), make()),
         ];
-        let budget = ResearchBudget { max_parallel: 2, ..ResearchBudget::default() };
+        let budget = ResearchBudget {
+            max_parallel: 2,
+            ..ResearchBudget::default()
+        };
         let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
-        let session = coordinator.run("run-1", 1_000, input(), agents)
-            .await.expect("session");
+        let session = coordinator
+            .run("run-1", 1_000, input(), agents)
+            .await
+            .expect("session");
         assert!(session.complete);
         assert_eq!(session.snapshot_id, "snapshot-001");
         assert_eq!(session.outcomes.len(), 3);
         assert!(peak.load(Ordering::SeqCst) <= 2);
         assert!(session.outcomes.iter().all(|item| {
-            item.analysis.as_ref().is_some_and(|report| report.snapshot_id == "snapshot-001")
-                && item.run.as_ref().is_some_and(|record| !record.tools_enabled)
+            item.analysis
+                .as_ref()
+                .is_some_and(|report| report.snapshot_id == "snapshot-001")
+                && item
+                    .run
+                    .as_ref()
+                    .is_some_and(|record| !record.tools_enabled)
         }));
         assert_eq!(session.summary.stance, crate::SummaryStance::Bullish);
     }
@@ -541,8 +620,13 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         struct CountProvider(Arc<AtomicUsize>);
         impl ModelProvider for CountProvider {
-            fn provider_id(&self) -> &'static str { "count" }
-            fn complete<'a>(&'a self, _request: ProviderRequest) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+            fn provider_id(&self) -> &'static str {
+                "count"
+            }
+            fn complete<'a>(
+                &'a self,
+                _request: ProviderRequest,
+            ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
                 Box::pin(async move {
                     self.0.fetch_add(1, Ordering::SeqCst);
                     Err(ProviderError::Transport)
@@ -556,7 +640,10 @@ mod tests {
             expensive,
             Arc::new(CountProvider(Arc::clone(&calls))) as Arc<dyn ModelProvider>,
         )];
-        let budget = ResearchBudget { max_total_cost_micro_usd: 1, ..ResearchBudget::default() };
+        let budget = ResearchBudget {
+            max_total_cost_micro_usd: 1,
+            ..ResearchBudget::default()
+        };
         let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
         assert_eq!(
             coordinator.run("run-2", 1_000, input(), agents).await.err(),
@@ -564,8 +651,6 @@ mod tests {
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
-
-
 
     #[tokio::test]
     async fn per_call_timeout_drops_the_provider_future() {
@@ -579,7 +664,9 @@ mod tests {
             dropped: Arc<AtomicUsize>,
         }
         impl ModelProvider for SlowProvider {
-            fn provider_id(&self) -> &'static str { "slow-provider" }
+            fn provider_id(&self) -> &'static str {
+                "slow-provider"
+            }
             fn complete<'a>(
                 &'a self,
                 _request: ProviderRequest,
@@ -595,8 +682,9 @@ mod tests {
         let dropped = Arc::new(AtomicUsize::new(0));
         let agents = vec![(
             spec(SpecialistRole::Technical),
-            Arc::new(SlowProvider { dropped: Arc::clone(&dropped) })
-                as Arc<dyn ModelProvider>,
+            Arc::new(SlowProvider {
+                dropped: Arc::clone(&dropped),
+            }) as Arc<dyn ModelProvider>,
         )];
         let budget = ResearchBudget {
             call_timeout_ms: 20,
@@ -604,8 +692,10 @@ mod tests {
             ..ResearchBudget::default()
         };
         let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
-        let session = coordinator.run("run-call-timeout", 1_000, input(), agents)
-            .await.expect("session");
+        let session = coordinator
+            .run("run-call-timeout", 1_000, input(), agents)
+            .await
+            .expect("session");
         assert!(!session.complete);
         assert_eq!(session.outcomes[0].failure, Some(AgentFailure::TimedOut));
         assert!(session.outcomes[0].cost_unknown);
@@ -625,7 +715,9 @@ mod tests {
             dropped: Arc<AtomicUsize>,
         }
         impl ModelProvider for SlowProvider {
-            fn provider_id(&self) -> &'static str { "slow-session-provider" }
+            fn provider_id(&self) -> &'static str {
+                "slow-session-provider"
+            }
             fn complete<'a>(
                 &'a self,
                 _request: ProviderRequest,
@@ -640,10 +732,18 @@ mod tests {
         }
         let dropped = Arc::new(AtomicUsize::new(0));
         let agents = vec![
-            (spec(SpecialistRole::Technical),
-                Arc::new(SlowProvider { dropped: Arc::clone(&dropped) }) as Arc<dyn ModelProvider>),
-            (spec(SpecialistRole::MarketRegime),
-                Arc::new(SlowProvider { dropped: Arc::clone(&dropped) }) as Arc<dyn ModelProvider>),
+            (
+                spec(SpecialistRole::Technical),
+                Arc::new(SlowProvider {
+                    dropped: Arc::clone(&dropped),
+                }) as Arc<dyn ModelProvider>,
+            ),
+            (
+                spec(SpecialistRole::MarketRegime),
+                Arc::new(SlowProvider {
+                    dropped: Arc::clone(&dropped),
+                }) as Arc<dyn ModelProvider>,
+            ),
         ];
         let budget = ResearchBudget {
             max_parallel: 2,
@@ -652,18 +752,18 @@ mod tests {
             ..ResearchBudget::default()
         };
         let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
-        let session = coordinator.run("run-session-timeout", 1_000, input(), agents)
-            .await.expect("session");
+        let session = coordinator
+            .run("run-session-timeout", 1_000, input(), agents)
+            .await
+            .expect("session");
         assert!(!session.complete);
         assert!(session.outcomes.iter().all(|outcome| {
-            outcome.failure == Some(AgentFailure::CancelledBySessionTimeout)
-                && outcome.cost_unknown
+            outcome.failure == Some(AgentFailure::CancelledBySessionTimeout) && outcome.cost_unknown
         }));
         assert_eq!(session.unknown_cost_attempts, 2);
         assert_eq!(dropped.load(Ordering::SeqCst), 2);
         assert_eq!(session.summary.stance, SummaryStance::InsufficientEvidence);
     }
-
 
     #[tokio::test]
     async fn session_timeout_does_not_count_queued_never_started_agents_as_billable() {
@@ -677,7 +777,9 @@ mod tests {
             dropped: Arc<AtomicUsize>,
         }
         impl ModelProvider for SlowProvider {
-            fn provider_id(&self) -> &'static str { "queued-timeout-provider" }
+            fn provider_id(&self) -> &'static str {
+                "queued-timeout-provider"
+            }
             fn complete<'a>(
                 &'a self,
                 _request: ProviderRequest,
@@ -692,7 +794,9 @@ mod tests {
         }
         let dropped = Arc::new(AtomicUsize::new(0));
         let make_provider = || {
-            Arc::new(SlowProvider { dropped: Arc::clone(&dropped) }) as Arc<dyn ModelProvider>
+            Arc::new(SlowProvider {
+                dropped: Arc::clone(&dropped),
+            }) as Arc<dyn ModelProvider>
         };
         let agents = vec![
             (spec(SpecialistRole::Technical), make_provider()),
@@ -706,12 +810,18 @@ mod tests {
             ..ResearchBudget::default()
         };
         let coordinator = ResearchCoordinator::new(budget).expect("coordinator");
-        let session = coordinator.run("run-queued-timeout", 1_000, input(), agents)
-            .await.expect("session");
+        let session = coordinator
+            .run("run-queued-timeout", 1_000, input(), agents)
+            .await
+            .expect("session");
         assert!(!session.complete);
         assert_eq!(session.unknown_cost_attempts, 1);
         assert_eq!(
-            session.outcomes.iter().filter(|outcome| outcome.cost_unknown).count(),
+            session
+                .outcomes
+                .iter()
+                .filter(|outcome| outcome.cost_unknown)
+                .count(),
             1,
         );
         assert_eq!(dropped.load(Ordering::SeqCst), 1);
@@ -725,7 +835,9 @@ mod tests {
     async fn provider_transport_failure_marks_cost_as_unknown() {
         struct FailingProvider;
         impl ModelProvider for FailingProvider {
-            fn provider_id(&self) -> &'static str { "failing" }
+            fn provider_id(&self) -> &'static str {
+                "failing"
+            }
             fn complete<'a>(
                 &'a self,
                 _request: ProviderRequest,
@@ -737,24 +849,28 @@ mod tests {
             spec(SpecialistRole::Technical),
             Arc::new(FailingProvider) as Arc<dyn ModelProvider>,
         )];
-        let coordinator = ResearchCoordinator::new(ResearchBudget::default())
-            .expect("coordinator");
-        let session = coordinator.run("run-transport-failure", 1_000, input(), agents)
-            .await.expect("session");
+        let coordinator = ResearchCoordinator::new(ResearchBudget::default()).expect("coordinator");
+        let session = coordinator
+            .run("run-transport-failure", 1_000, input(), agents)
+            .await
+            .expect("session");
         assert!(!session.complete);
         assert_eq!(session.unknown_cost_attempts, 1);
-        assert_eq!(session.outcomes[0].failure, Some(AgentFailure::ProviderUnavailable));
+        assert_eq!(
+            session.outcomes[0].failure,
+            Some(AgentFailure::ProviderUnavailable)
+        );
         assert!(session.outcomes[0].cost_unknown);
         assert_eq!(session.summary.stance, SummaryStance::InsufficientEvidence);
     }
-
-
 
     #[tokio::test]
     async fn gemini_incomplete_status_is_provider_incomplete_and_usage_is_retained() {
         struct IncompleteProvider;
         impl ModelProvider for IncompleteProvider {
-            fn provider_id(&self) -> &'static str { "gemini-incomplete" }
+            fn provider_id(&self) -> &'static str {
+                "gemini-incomplete"
+            }
             fn complete<'a>(
                 &'a self,
                 _request: ProviderRequest,
@@ -762,7 +878,10 @@ mod tests {
                 Box::pin(async {
                     Ok(ProviderResponse {
                         content: "{\"partial\":true}".to_owned(),
-                        usage: ProviderUsage { input_tokens: 120, output_tokens: 256 },
+                        usage: ProviderUsage {
+                            input_tokens: 120,
+                            output_tokens: 256,
+                        },
                         provider_status: "incomplete".to_owned(),
                         finish_reason: None,
                         tool_calls_returned: false,
@@ -776,10 +895,11 @@ mod tests {
             spec(SpecialistRole::Technical),
             Arc::new(IncompleteProvider) as Arc<dyn ModelProvider>,
         )];
-        let coordinator = ResearchCoordinator::new(ResearchBudget::default())
-            .expect("coordinator");
-        let session = coordinator.run("run-incomplete", 1_000, input(), agents)
-            .await.expect("session");
+        let coordinator = ResearchCoordinator::new(ResearchBudget::default()).expect("coordinator");
+        let session = coordinator
+            .run("run-incomplete", 1_000, input(), agents)
+            .await
+            .expect("session");
         let outcome = &session.outcomes[0];
         assert!(!session.complete);
         assert_eq!(outcome.failure, Some(AgentFailure::ProviderIncomplete));
@@ -794,7 +914,9 @@ mod tests {
     async fn token_truncated_response_is_incomplete_and_keeps_finish_provenance() {
         struct TruncatedProvider;
         impl ModelProvider for TruncatedProvider {
-            fn provider_id(&self) -> &'static str { "truncated" }
+            fn provider_id(&self) -> &'static str {
+                "truncated"
+            }
             fn complete<'a>(
                 &'a self,
                 _request: ProviderRequest,
@@ -802,7 +924,10 @@ mod tests {
                 Box::pin(async {
                     Ok(ProviderResponse {
                         content: r#"{"schema_version":"research-analysis-v1"}"#.to_owned(),
-                        usage: ProviderUsage { input_tokens: 100, output_tokens: 256 },
+                        usage: ProviderUsage {
+                            input_tokens: 100,
+                            output_tokens: 256,
+                        },
                         provider_status: "completed".to_owned(),
                         finish_reason: Some("length".to_owned()),
                         tool_calls_returned: false,
@@ -816,29 +941,44 @@ mod tests {
             spec(SpecialistRole::Technical),
             Arc::new(TruncatedProvider) as Arc<dyn ModelProvider>,
         )];
-        let coordinator = ResearchCoordinator::new(ResearchBudget::default())
-            .expect("coordinator");
-        let session = coordinator.run("run-truncated", 1_000, input(), agents)
-            .await.expect("session");
+        let coordinator = ResearchCoordinator::new(ResearchBudget::default()).expect("coordinator");
+        let session = coordinator
+            .run("run-truncated", 1_000, input(), agents)
+            .await
+            .expect("session");
         let outcome = &session.outcomes[0];
         assert!(!session.complete);
-        assert_eq!(outcome.failure, Some(AgentFailure::OutputTokenLimitExceeded));
+        assert_eq!(
+            outcome.failure,
+            Some(AgentFailure::OutputTokenLimitExceeded)
+        );
         assert!(!outcome.cost_unknown);
         let record = outcome.run.as_ref().expect("attempt record");
         assert_eq!(record.provider_finish_reason.as_deref(), Some("length"));
-        assert_eq!(record.provider_reported_model_id.as_deref(), Some("fixture-truncated"));
+        assert_eq!(
+            record.provider_reported_model_id.as_deref(),
+            Some("fixture-truncated")
+        );
     }
 
     #[tokio::test]
     async fn incomplete_provider_results_never_create_a_consensus() {
         struct InvalidProvider;
         impl ModelProvider for InvalidProvider {
-            fn provider_id(&self) -> &'static str { "invalid" }
-            fn complete<'a>(&'a self, _request: ProviderRequest) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
+            fn provider_id(&self) -> &'static str {
+                "invalid"
+            }
+            fn complete<'a>(
+                &'a self,
+                _request: ProviderRequest,
+            ) -> BoxFuture<'a, Result<ProviderResponse, ProviderError>> {
                 Box::pin(async {
                     Ok(ProviderResponse {
                         content: r#"{"approve_order":true}"#.to_owned(),
-                        usage: ProviderUsage { input_tokens: 20, output_tokens: 5 },
+                        usage: ProviderUsage {
+                            input_tokens: 20,
+                            output_tokens: 5,
+                        },
                         provider_status: "completed".to_owned(),
                         finish_reason: None,
                         tool_calls_returned: false,
@@ -853,10 +993,16 @@ mod tests {
             Arc::new(InvalidProvider) as Arc<dyn ModelProvider>,
         )];
         let coordinator = ResearchCoordinator::new(ResearchBudget::default()).expect("coordinator");
-        let session = coordinator.run("run-3", 1_000, input(), agents).await.expect("session");
+        let session = coordinator
+            .run("run-3", 1_000, input(), agents)
+            .await
+            .expect("session");
         assert!(!session.complete);
         assert_eq!(session.summary.stance, SummaryStance::InsufficientEvidence);
         assert!(session.outcomes[0].analysis.is_none());
-        assert_eq!(session.outcomes[0].failure, Some(crate::AgentFailure::InvalidSchema));
+        assert_eq!(
+            session.outcomes[0].failure,
+            Some(crate::AgentFailure::InvalidSchema)
+        );
     }
 }

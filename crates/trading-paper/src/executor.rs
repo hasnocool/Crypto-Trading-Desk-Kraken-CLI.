@@ -1,8 +1,10 @@
-use trading_domain::{DataQuality, Decimal, MarketSnapshot, RiskDecision, RiskDecisionKind, TradeCandidate};
+use trading_domain::{
+    DataQuality, Decimal, MarketSnapshot, RiskDecision, RiskDecisionKind, TradeCandidate,
+};
 
 use crate::{
-    LedgerError, PaperConfig, PaperExitReason, PaperFill, PaperLedger, PaperOrder,
-    PaperOrderSide, PaperOrderStatus, PaperOrderType, RiskAssessment, RiskEngine,
+    LedgerError, PaperConfig, PaperExitReason, PaperFill, PaperLedger, PaperOrder, PaperOrderSide,
+    PaperOrderStatus, PaperOrderType, RiskAssessment, RiskEngine,
 };
 
 const SCALE: u32 = 12;
@@ -19,7 +21,9 @@ pub enum PaperError {
 }
 
 impl From<LedgerError> for PaperError {
-    fn from(value: LedgerError) -> Self { Self::Ledger(value) }
+    fn from(value: LedgerError) -> Self {
+        Self::Ledger(value)
+    }
 }
 
 impl std::fmt::Display for PaperError {
@@ -55,12 +59,22 @@ pub struct PaperBroker {
 impl PaperBroker {
     pub fn new(config: PaperConfig, ledger: PaperLedger) -> Result<Self, PaperError> {
         let risk = RiskEngine::new(config).map_err(|_| PaperError::InvalidConfiguration)?;
-        Ok(Self { config, risk, ledger })
+        Ok(Self {
+            config,
+            risk,
+            ledger,
+        })
     }
 
-    pub const fn config(&self) -> PaperConfig { self.config }
-    pub fn ledger(&self) -> &PaperLedger { &self.ledger }
-    pub fn ledger_mut(&mut self) -> &mut PaperLedger { &mut self.ledger }
+    pub const fn config(&self) -> PaperConfig {
+        self.config
+    }
+    pub fn ledger(&self) -> &PaperLedger {
+        &self.ledger
+    }
+    pub fn ledger_mut(&mut self) -> &mut PaperLedger {
+        &mut self.ledger
+    }
 
     /// Reviews and submits one long-only spot limit order. Candidate IDs are the
     /// idempotency keys, so retries never duplicate an entry.
@@ -76,11 +90,15 @@ impl PaperBroker {
         if validate_market(snapshot, Decimal::zero(), now_ms, self.config).is_ok() {
             if let (Some(bid), Some(ask)) = (snapshot.bid, snapshot.ask) {
                 let mark = midpoint(bid, ask).ok_or(PaperError::ArithmeticOverflow)?;
-                self.ledger.mark_market(snapshot.instrument.symbol(), mark, now_ms)?;
+                self.ledger
+                    .mark_market(snapshot.instrument.symbol(), mark, now_ms)?;
             }
         }
         self.ledger.roll_utc_day(now_ms)?;
-        if let Some(existing) = self.ledger.order_by_idempotency_key(candidate.candidate_id.as_str()) {
+        if let Some(existing) = self
+            .ledger
+            .order_by_idempotency_key(candidate.candidate_id.as_str())
+        {
             if existing.candidate_id != candidate.candidate_id.as_str()
                 || existing.snapshot_id != candidate.snapshot_id
                 || existing.instrument != candidate.instrument
@@ -115,9 +133,13 @@ impl PaperBroker {
                 idempotent_replay: false,
             });
         }
-        let authorization = assessment.authorization.as_ref()
+        let authorization = assessment
+            .authorization
+            .as_ref()
             .ok_or(PaperError::InvalidConfiguration)?;
-        let order = self.ledger.submit_entry_order(candidate, authorization, now_ms)?;
+        let order = self
+            .ledger
+            .submit_entry_order(candidate, authorization, now_ms)?;
         Ok(SubmitOutcome {
             assessment,
             order: Some(order),
@@ -139,37 +161,55 @@ impl PaperBroker {
         let ask = snapshot.ask.ok_or(PaperError::InvalidMarketSnapshot)?;
         let mid = midpoint(bid, ask).ok_or(PaperError::ArithmeticOverflow)?;
 
-        self.ledger.mark_market(snapshot.instrument.symbol(), mid, now_ms)?;
+        self.ledger
+            .mark_market(snapshot.instrument.symbol(), mid, now_ms)?;
         self.ledger.roll_utc_day(now_ms)?;
 
         let mut cancelled_expired_orders = Vec::new();
         let mut cancelled_invalidated_orders = Vec::new();
-        let expired = self.ledger.orders().iter()
-            .filter(|order| order.side == PaperOrderSide::Buy
-                && order.status.is_open()
-                && order.expires_at_ms.is_some_and(|expiry| now_ms >= expiry))
+        let expired = self
+            .ledger
+            .orders()
+            .iter()
+            .filter(|order| {
+                order.side == PaperOrderSide::Buy
+                    && order.status.is_open()
+                    && order.expires_at_ms.is_some_and(|expiry| now_ms >= expiry)
+            })
             .map(|order| order.order_id.clone())
             .collect::<Vec<_>>();
         for order_id in expired {
-            self.ledger.cancel_order(&order_id, "candidate expired before fill", now_ms)?;
+            self.ledger
+                .cancel_order(&order_id, "candidate expired before fill", now_ms)?;
             cancelled_expired_orders.push(order_id);
         }
 
         let mut triggered_exits = Vec::new();
-        let positions = self.ledger.positions().iter()
+        let positions = self
+            .ledger
+            .positions()
+            .iter()
             .filter(|position| position.instrument == snapshot.instrument)
             .cloned()
             .collect::<Vec<_>>();
         for position in positions {
-            let reason = if bid.checked_cmp(position.stop_price).is_some_and(|value| value.is_le()) {
+            let reason = if bid
+                .checked_cmp(position.stop_price)
+                .is_some_and(|value| value.is_le())
+            {
                 Some(PaperExitReason::StopLoss)
-            } else if bid.checked_cmp(position.target_price).is_some_and(|value| value.is_ge()) {
+            } else if bid
+                .checked_cmp(position.target_price)
+                .is_some_and(|value| value.is_ge())
+            {
                 Some(PaperExitReason::TakeProfit)
             } else {
                 None
             };
             if let Some(reason) = reason {
-                let existing_exit = self.ledger.open_exit_order(&position.candidate_id)
+                let existing_exit = self
+                    .ledger
+                    .open_exit_order(&position.candidate_id)
                     .map(|order| (order.order_id.clone(), order.exit_reason));
                 if let Some((order_id, existing_reason)) = existing_exit {
                     // A stop is more urgent than a resting take-profit limit.
@@ -195,8 +235,10 @@ impl PaperBroker {
                     now_ms,
                 )?;
                 let take_profit_limit = if reason == PaperExitReason::TakeProfit {
-                    Some(round_up_to_tick(position.target_price, self.config.execution.tick_size)
-                        .ok_or(PaperError::ArithmeticOverflow)?)
+                    Some(
+                        round_up_to_tick(position.target_price, self.config.execution.tick_size)
+                            .ok_or(PaperError::ArithmeticOverflow)?,
+                    )
                 } else {
                     None
                 };
@@ -214,7 +256,10 @@ impl PaperBroker {
 
         let mut remaining_liquidity = available_base_quantity;
         let mut fills = Vec::new();
-        let order_ids = self.ledger.orders().iter()
+        let order_ids = self
+            .ledger
+            .orders()
+            .iter()
             .filter(|order| order.instrument == snapshot.instrument && order.status.is_open())
             .map(|order| order.order_id.clone())
             .collect::<Vec<_>>();
@@ -222,8 +267,12 @@ impl PaperBroker {
             if !remaining_liquidity.is_positive() {
                 break;
             }
-            let Some(order) = self.ledger.orders().iter()
-                .find(|order| order.order_id == order_id).cloned()
+            let Some(order) = self
+                .ledger
+                .orders()
+                .iter()
+                .find(|order| order.order_id == order_id)
+                .cloned()
             else {
                 continue;
             };
@@ -235,14 +284,17 @@ impl PaperBroker {
             }
 
             let side = order.side;
-            let price = if side == PaperOrderSide::Sell && order.order_type == PaperOrderType::Limit {
+            let price = if side == PaperOrderSide::Sell && order.order_type == PaperOrderType::Limit
+            {
                 round_down_to_tick(bid, self.config.execution.tick_size)
                     .ok_or(PaperError::ArithmeticOverflow)?
             } else {
                 execution_price(mid, side, self.config)?
             };
             if side == PaperOrderSide::Buy
-                && order.stop_price.is_some_and(|stop| price.checked_cmp(stop).is_some_and(|value| value.is_le()))
+                && order
+                    .stop_price
+                    .is_some_and(|stop| price.checked_cmp(stop).is_some_and(|value| value.is_le()))
             {
                 self.ledger.cancel_order(
                     &order_id,
@@ -257,8 +309,12 @@ impl PaperBroker {
                     return Err(PaperError::InvalidConfiguration);
                 };
                 let marketable = match side {
-                    PaperOrderSide::Buy => price.checked_cmp(limit).is_some_and(|value| value.is_le()),
-                    PaperOrderSide::Sell => price.checked_cmp(limit).is_some_and(|value| value.is_ge()),
+                    PaperOrderSide::Buy => {
+                        price.checked_cmp(limit).is_some_and(|value| value.is_le())
+                    }
+                    PaperOrderSide::Sell => {
+                        price.checked_cmp(limit).is_some_and(|value| value.is_ge())
+                    }
                 };
                 if !marketable {
                     continue;
@@ -269,9 +325,12 @@ impl PaperBroker {
             if side == PaperOrderSide::Buy {
                 let fee_per_unit = bps_amount(price, u32::from(self.config.execution.fee_bps))
                     .ok_or(PaperError::ArithmeticOverflow)?;
-                let cash_per_unit = price.checked_add(fee_per_unit)
+                let cash_per_unit = price
+                    .checked_add(fee_per_unit)
                     .ok_or(PaperError::ArithmeticOverflow)?;
-                let affordable = self.ledger.cash()
+                let affordable = self
+                    .ledger
+                    .cash()
                     .checked_div_to_scale(cash_per_unit, SCALE)
                     .ok_or(PaperError::ArithmeticOverflow)?;
                 quantity = min(quantity, affordable);
@@ -281,7 +340,9 @@ impl PaperBroker {
             }
             let notional = mul(quantity, price).ok_or(PaperError::ArithmeticOverflow)?;
             if side == PaperOrderSide::Buy
-                && notional.checked_cmp(self.config.minimum_notional).is_none_or(|value| value.is_lt())
+                && notional
+                    .checked_cmp(self.config.minimum_notional)
+                    .is_none_or(|value| value.is_lt())
             {
                 continue;
             }
@@ -295,7 +356,8 @@ impl PaperBroker {
                 now_ms,
                 order.exit_reason,
             )?;
-            remaining_liquidity = remaining_liquidity.checked_sub(quantity)
+            remaining_liquidity = remaining_liquidity
+                .checked_sub(quantity)
                 .ok_or(PaperError::ArithmeticOverflow)?;
             fills.push(fill);
         }
@@ -314,11 +376,17 @@ impl PaperBroker {
         candidate_id: &str,
         now_ms: i64,
     ) -> Result<PaperOrder, PaperError> {
-        let position = self.ledger.positions().iter()
+        let position = self
+            .ledger
+            .positions()
+            .iter()
             .find(|position| position.candidate_id == candidate_id)
             .ok_or(PaperError::Ledger(LedgerError::UnknownPosition))?;
         let quantity = position.quantity;
-        let key = format!("manual-exit-{}", self.ledger.events().len().saturating_add(1));
+        let key = format!(
+            "manual-exit-{}",
+            self.ledger.events().len().saturating_add(1)
+        );
         if self.ledger.has_open_exit_order(candidate_id) {
             return Err(PaperError::Ledger(LedgerError::InvalidOrder));
         }
@@ -354,14 +422,17 @@ fn validate_market(
     now_ms: i64,
     config: PaperConfig,
 ) -> Result<(), PaperError> {
-    if snapshot.validate().is_err() || snapshot.quality != DataQuality::Valid
+    if snapshot.validate().is_err()
+        || snapshot.quality != DataQuality::Valid
         || snapshot.bid.is_none_or(|value| !value.is_positive())
         || snapshot.ask.is_none_or(|value| !value.is_positive())
-        || !available.is_non_negative() || now_ms < 0
+        || !available.is_non_negative()
+        || now_ms < 0
     {
         return Err(PaperError::InvalidMarketSnapshot);
     }
-    if snapshot.observed_at_ms > now_ms || snapshot.received_at_ms > now_ms
+    if snapshot.observed_at_ms > now_ms
+        || snapshot.received_at_ms > now_ms
         || now_ms.saturating_sub(snapshot.observed_at_ms) > config.max_snapshot_age_ms
     {
         return Err(PaperError::StaleMarketSnapshot);
@@ -380,8 +451,10 @@ fn execution_price(
     let factor = match side {
         PaperOrderSide::Buy => BPS.checked_add(i128::from(cost)),
         PaperOrderSide::Sell => BPS.checked_sub(i128::from(cost)),
-    }.ok_or(PaperError::ArithmeticOverflow)?;
-    let raw = midpoint.checked_mul_to_scale(dec(factor, 0), SCALE)
+    }
+    .ok_or(PaperError::ArithmeticOverflow)?;
+    let raw = midpoint
+        .checked_mul_to_scale(dec(factor, 0), SCALE)
         .and_then(|value| value.checked_div_to_scale(dec(BPS, 0), SCALE))
         .ok_or(PaperError::ArithmeticOverflow)?;
     round_adverse_to_tick(raw, config.execution.tick_size, side)
@@ -395,7 +468,9 @@ fn round_down_to_tick(value: Decimal, tick: Decimal) -> Option<Decimal> {
     let units = value.checked_div_to_scale(tick, 0)?;
     let mut rounded = units.checked_mul_to_scale(tick, SCALE)?;
     if rounded.checked_cmp(value)?.is_gt() {
-        rounded = units.checked_sub(dec(1, 0))?.checked_mul_to_scale(tick, SCALE)?;
+        rounded = units
+            .checked_sub(dec(1, 0))?
+            .checked_mul_to_scale(tick, SCALE)?;
     }
     rounded.is_positive().then_some(rounded)
 }
@@ -407,7 +482,9 @@ fn round_up_to_tick(value: Decimal, tick: Decimal) -> Option<Decimal> {
     let units = value.checked_div_to_scale(tick, 0)?;
     let mut rounded = units.checked_mul_to_scale(tick, SCALE)?;
     if rounded.checked_cmp(value)?.is_lt() {
-        rounded = units.checked_add(dec(1, 0))?.checked_mul_to_scale(tick, SCALE)?;
+        rounded = units
+            .checked_add(dec(1, 0))?
+            .checked_mul_to_scale(tick, SCALE)?;
     }
     rounded.is_positive().then_some(rounded)
 }
@@ -420,10 +497,14 @@ fn round_adverse_to_tick(value: Decimal, tick: Decimal, side: PaperOrderSide) ->
     let mut rounded = units.checked_mul_to_scale(tick, SCALE)?;
     match side {
         PaperOrderSide::Buy if rounded.checked_cmp(value)?.is_lt() => {
-            rounded = units.checked_add(dec(1, 0))?.checked_mul_to_scale(tick, SCALE)?;
+            rounded = units
+                .checked_add(dec(1, 0))?
+                .checked_mul_to_scale(tick, SCALE)?;
         }
         PaperOrderSide::Sell if rounded.checked_cmp(value)?.is_gt() => {
-            rounded = units.checked_sub(dec(1, 0))?.checked_mul_to_scale(tick, SCALE)?;
+            rounded = units
+                .checked_sub(dec(1, 0))?
+                .checked_mul_to_scale(tick, SCALE)?;
         }
         _ => {}
     }
@@ -439,7 +520,8 @@ fn mul(left: Decimal, right: Decimal) -> Option<Decimal> {
 }
 
 fn bps_amount(value: Decimal, bps: u32) -> Option<Decimal> {
-    value.checked_mul_to_scale(dec(i128::from(bps), 0), SCALE)?
+    value
+        .checked_mul_to_scale(dec(i128::from(bps), 0), SCALE)?
         .checked_div_to_scale(dec(BPS, 0), SCALE)
 }
 
@@ -451,7 +533,11 @@ fn dec(coefficient: i128, scale: u32) -> Decimal {
 }
 
 fn min(left: Decimal, right: Decimal) -> Decimal {
-    if left.checked_cmp(right).is_some_and(|value| value.is_le()) { left } else { right }
+    if left.checked_cmp(right).is_some_and(|value| value.is_le()) {
+        left
+    } else {
+        right
+    }
 }
 
 #[cfg(test)]
@@ -461,28 +547,44 @@ mod tests {
     use super::PaperBroker;
     use crate::{PaperConfig, PaperExitReason, PaperOrderStatus, PaperOrderType};
     use std::str::FromStr;
-    use trading_domain::{CandidateId, CandidateSide, DataQuality, Decimal, InstrumentId,
-        MarketSnapshot, StrategyId, TradeCandidate, Venue};
+    use trading_domain::{
+        CandidateId, CandidateSide, DataQuality, Decimal, InstrumentId, MarketSnapshot, StrategyId,
+        TradeCandidate, Venue,
+    };
 
-    fn d(value: &str) -> Decimal { Decimal::from_str(value).expect("decimal") }
+    fn d(value: &str) -> Decimal {
+        Decimal::from_str(value).expect("decimal")
+    }
 
     fn candidate() -> TradeCandidate {
         TradeCandidate {
             candidate_id: CandidateId::new("candidate-1").expect("id"),
-            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD").expect("instrument"),
+            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD")
+                .expect("instrument"),
             strategy_id: StrategyId::new("breakout").expect("strategy"),
-            strategy_version: "1".to_owned(), snapshot_id: "snapshot-1".to_owned(),
-            created_at_ms: 1_000, expires_at_ms: 20_000, side: CandidateSide::Long,
-            entry: d("100"), stop: d("95"), target: d("110"), thesis: "fixture".to_owned(),
+            strategy_version: "1".to_owned(),
+            snapshot_id: "snapshot-1".to_owned(),
+            created_at_ms: 1_000,
+            expires_at_ms: 20_000,
+            side: CandidateSide::Long,
+            entry: d("100"),
+            stop: d("95"),
+            target: d("110"),
+            thesis: "fixture".to_owned(),
         }
     }
 
     fn snapshot(id: &str, time: i64, bid: &str, ask: &str) -> MarketSnapshot {
         MarketSnapshot {
-            snapshot_id: id.to_owned(), instrument: candidate().instrument,
-            observed_at_ms: time, received_at_ms: time,
-            bid: Some(d(bid)), ask: Some(d(ask)), last: Some(d("100")),
-            base_volume_24h: Some(d("1000")), quality: DataQuality::Valid,
+            snapshot_id: id.to_owned(),
+            instrument: candidate().instrument,
+            observed_at_ms: time,
+            received_at_ms: time,
+            bid: Some(d(bid)),
+            ask: Some(d(ask)),
+            last: Some(d("100")),
+            base_volume_24h: Some(d("1000")),
+            quality: DataQuality::Valid,
         }
     }
 
@@ -492,9 +594,13 @@ mod tests {
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
         let candidate = candidate();
         let snapshot = snapshot("snapshot-1", 2_100, "99.9", "100.1");
-        let first = broker.submit_candidate(&candidate, &snapshot, 2_100).expect("submit");
+        let first = broker
+            .submit_candidate(&candidate, &snapshot, 2_100)
+            .expect("submit");
         assert!(first.assessment.is_approved());
-        let second = broker.submit_candidate(&candidate, &snapshot, 2_100).expect("replay");
+        let second = broker
+            .submit_candidate(&candidate, &snapshot, 2_100)
+            .expect("replay");
         assert!(second.idempotent_replay);
         assert_eq!(broker.ledger().orders().len(), 1);
     }
@@ -505,7 +611,9 @@ mod tests {
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
         let candidate = candidate();
         let entry_snapshot = snapshot("snapshot-1", 2_100, "99.9", "100.1");
-        let submission = broker.submit_candidate(&candidate, &entry_snapshot, 2_100).expect("submit");
+        let submission = broker
+            .submit_candidate(&candidate, &entry_snapshot, 2_100)
+            .expect("submit");
         let order = submission.order.expect("order");
         let high = snapshot("snapshot-next", 3_000, "100.2", "100.4");
         let no_fill = broker.process_market(&high, d("1"), 3_000).expect("tick");
@@ -514,7 +622,10 @@ mod tests {
         let fill = broker.process_market(&low, d("0.01"), 4_000).expect("tick");
         assert_eq!(fill.fills.len(), 1);
         assert_eq!(fill.fills[0].order_id, order.order_id);
-        assert_eq!(broker.ledger().orders()[0].status, PaperOrderStatus::PartiallyFilled);
+        assert_eq!(
+            broker.ledger().orders()[0].status,
+            PaperOrderStatus::PartiallyFilled
+        );
     }
 
     #[test]
@@ -523,18 +634,30 @@ mod tests {
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
         let candidate = candidate();
         let entry = snapshot("snapshot-1", 2_100, "99.8", "100.0");
-        let submitted = broker.submit_candidate(&candidate, &entry, 2_100).expect("submit");
+        let submitted = broker
+            .submit_candidate(&candidate, &entry, 2_100)
+            .expect("submit");
         let order = submitted.order.expect("order");
         let fill_tick = snapshot("snapshot-2", 2_200, "99.7", "99.9");
-        broker.process_market(&fill_tick, d("1"), 2_200).expect("entry fill");
+        broker
+            .process_market(&fill_tick, d("1"), 2_200)
+            .expect("entry fill");
         let stop_tick = snapshot("snapshot-3", 2_300, "94.9", "95.1");
-        let result = broker.process_market(&stop_tick, d("1"), 2_300).expect("stop exit");
+        let result = broker
+            .process_market(&stop_tick, d("1"), 2_300)
+            .expect("stop exit");
         assert!(result.triggered_exits.len() == 1);
         assert_eq!(result.fills.len(), 1);
         assert_eq!(result.fills[0].exit_reason, Some(PaperExitReason::StopLoss));
         assert!(broker.ledger().positions().is_empty());
-        assert!(broker.ledger().orders().iter().any(|value|
-            value.order_id == order.order_id && value.status == PaperOrderStatus::Filled));
+        assert!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .any(|value| value.order_id == order.order_id
+                    && value.status == PaperOrderStatus::Filled)
+        );
     }
 
     #[test]
@@ -543,7 +666,9 @@ mod tests {
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
         let candidate = candidate();
         let snapshot = snapshot("snapshot-1", 2_100, "99.9", "100.1");
-        broker.submit_candidate(&candidate, &snapshot, 2_100).expect("submit");
+        broker
+            .submit_candidate(&candidate, &snapshot, 2_100)
+            .expect("submit");
         broker.kill("test kill", 2_200).expect("kill");
         assert!(broker.ledger().is_killed());
         let late_candidate = TradeCandidate {
@@ -551,7 +676,9 @@ mod tests {
             snapshot_id: snapshot.snapshot_id.clone(),
             ..candidate
         };
-        let result = broker.submit_candidate(&late_candidate, &snapshot, 2_200).expect("result");
+        let result = broker
+            .submit_candidate(&late_candidate, &snapshot, 2_200)
+            .expect("result");
         assert!(!result.assessment.is_approved());
     }
     #[test]
@@ -560,10 +687,14 @@ mod tests {
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
         let candidate = candidate();
         let entry = snapshot("snapshot-1", 2_100, "99.6", "99.8");
-        let submitted = broker.submit_candidate(&candidate, &entry, 2_100).expect("submit");
+        let submitted = broker
+            .submit_candidate(&candidate, &entry, 2_100)
+            .expect("submit");
         let order = submitted.order.expect("order");
         let gap = snapshot("snapshot-2", 2_200, "94.0", "94.1");
-        let result = broker.process_market(&gap, d("10"), 2_200).expect("gap tick");
+        let result = broker
+            .process_market(&gap, d("10"), 2_200)
+            .expect("gap tick");
         assert_eq!(result.cancelled_invalidated_orders, vec![order.order_id]);
         assert!(broker.ledger().positions().is_empty());
     }
@@ -574,35 +705,75 @@ mod tests {
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
         let candidate = candidate();
         let entry = snapshot("snapshot-1", 2_100, "99.6", "99.8");
-        let submitted = broker.submit_candidate(&candidate, &entry, 2_100).expect("submit");
+        let submitted = broker
+            .submit_candidate(&candidate, &entry, 2_100)
+            .expect("submit");
         let entry_order = submitted.order.expect("entry order");
         let fill_tick = snapshot("snapshot-2", 2_200, "99.6", "99.8");
-        broker.process_market(&fill_tick, d("100"), 2_200).expect("entry fill");
-        assert_eq!(broker.ledger().orders().iter()
-            .find(|order| order.order_id == entry_order.order_id)
-            .expect("entry").status, PaperOrderStatus::Filled);
+        broker
+            .process_market(&fill_tick, d("100"), 2_200)
+            .expect("entry fill");
+        assert_eq!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .find(|order| order.order_id == entry_order.order_id)
+                .expect("entry")
+                .status,
+            PaperOrderStatus::Filled
+        );
 
         let target_tick = snapshot("snapshot-3", 2_300, "110.1", "110.3");
-        let target_result = broker.process_market(&target_tick, d("0"), 2_300).expect("target tick");
+        let target_result = broker
+            .process_market(&target_tick, d("0"), 2_300)
+            .expect("target tick");
         assert_eq!(target_result.triggered_exits.len(), 1);
         let target_order_id = target_result.triggered_exits[0].clone();
-        assert_eq!(broker.ledger().orders().iter()
-            .find(|order| order.order_id == target_order_id)
-            .expect("target order").order_type, PaperOrderType::Limit);
-        assert_eq!(broker.ledger().orders().iter()
-            .find(|order| order.order_id == target_order_id)
-            .expect("target order").status, PaperOrderStatus::Open);
+        assert_eq!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .find(|order| order.order_id == target_order_id)
+                .expect("target order")
+                .order_type,
+            PaperOrderType::Limit
+        );
+        assert_eq!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .find(|order| order.order_id == target_order_id)
+                .expect("target order")
+                .status,
+            PaperOrderStatus::Open
+        );
 
         let stop_tick = snapshot("snapshot-4", 2_400, "94.9", "95.1");
-        let stop_result = broker.process_market(&stop_tick, d("100"), 2_400).expect("stop tick");
+        let stop_result = broker
+            .process_market(&stop_tick, d("100"), 2_400)
+            .expect("stop tick");
         assert_eq!(stop_result.triggered_exits.len(), 1);
-        assert_eq!(broker.ledger().orders().iter()
-            .find(|order| order.order_id == target_order_id)
-            .expect("cancelled target").status, PaperOrderStatus::Cancelled);
-        assert!(broker.ledger().orders().iter().any(|order|
-            order.exit_reason == Some(PaperExitReason::StopLoss)
-                && order.status == PaperOrderStatus::Filled));
+        assert_eq!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .find(|order| order.order_id == target_order_id)
+                .expect("cancelled target")
+                .status,
+            PaperOrderStatus::Cancelled
+        );
+        assert!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .any(|order| order.exit_reason == Some(PaperExitReason::StopLoss)
+                    && order.status == PaperOrderStatus::Filled)
+        );
         assert!(broker.ledger().positions().is_empty());
     }
-
 }

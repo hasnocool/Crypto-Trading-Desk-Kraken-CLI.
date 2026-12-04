@@ -24,14 +24,30 @@ pub struct DatasetManifest {
 }
 
 impl DatasetManifest {
-    pub fn dataset_id(&self) -> &str { &self.dataset_id }
-    pub fn schema_version(&self) -> &str { &self.schema_version }
-    pub fn instrument(&self) -> &InstrumentId { &self.instrument }
-    pub const fn bar_interval_ms(&self) -> i64 { self.bar_interval_ms }
-    pub const fn start_ms(&self) -> i64 { self.start_ms }
-    pub const fn end_ms(&self) -> i64 { self.end_ms }
-    pub const fn bar_count(&self) -> usize { self.bar_count }
-    pub fn sha256(&self) -> &str { &self.sha256 }
+    pub fn dataset_id(&self) -> &str {
+        &self.dataset_id
+    }
+    pub fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
+    pub fn instrument(&self) -> &InstrumentId {
+        &self.instrument
+    }
+    pub const fn bar_interval_ms(&self) -> i64 {
+        self.bar_interval_ms
+    }
+    pub const fn start_ms(&self) -> i64 {
+        self.start_ms
+    }
+    pub const fn end_ms(&self) -> i64 {
+        self.end_ms
+    }
+    pub const fn bar_count(&self) -> usize {
+        self.bar_count
+    }
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
 }
 
 /// Dataset bars and their manifest cannot be mutated after construction.
@@ -64,16 +80,23 @@ impl FrozenDataset {
         bars: Vec<OhlcvBar>,
     ) -> Result<Self, DatasetError> {
         let dataset_id = dataset_id.into();
-        if dataset_id.is_empty() || dataset_id.len() > 48
-            || !dataset_id.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-            })
+        if dataset_id.is_empty()
+            || dataset_id.len() > 48
+            || !dataset_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         {
             return Err(DatasetError::InvalidDatasetId);
         }
-        if bar_interval_ms <= 0 { return Err(DatasetError::InvalidInterval); }
-        if bars.is_empty() { return Err(DatasetError::InvalidBars); }
-        if bars.len() > MAX_DATASET_BARS { return Err(DatasetError::TooManyBars); }
+        if bar_interval_ms <= 0 {
+            return Err(DatasetError::InvalidInterval);
+        }
+        if bars.is_empty() {
+            return Err(DatasetError::InvalidBars);
+        }
+        if bars.len() > MAX_DATASET_BARS {
+            return Err(DatasetError::TooManyBars);
+        }
         validate_bars(&bars).map_err(|_| DatasetError::InvalidBars)?;
 
         for (index, bar) in bars.iter().enumerate() {
@@ -81,7 +104,9 @@ impl FrozenDataset {
                 return Err(DatasetError::InvalidBars);
             }
             if index > 0 {
-                let delta = bar.timestamp_ms.checked_sub(bars[index - 1].timestamp_ms)
+                let delta = bar
+                    .timestamp_ms
+                    .checked_sub(bars[index - 1].timestamp_ms)
                     .ok_or(DatasetError::ArithmeticOverflow)?;
                 if delta != bar_interval_ms {
                     return Err(DatasetError::IrregularTimestamps);
@@ -92,8 +117,12 @@ impl FrozenDataset {
         let first = bars.first().ok_or(DatasetError::InvalidBars)?;
         let last = bars.last().ok_or(DatasetError::InvalidBars)?;
         let sha256 = calculate_hash(
-            &dataset_id, &instrument, bar_interval_ms, first.timestamp_ms,
-            last.timestamp_ms, &bars,
+            &dataset_id,
+            &instrument,
+            bar_interval_ms,
+            first.timestamp_ms,
+            last.timestamp_ms,
+            &bars,
         )?;
         let manifest = DatasetManifest {
             dataset_id,
@@ -108,8 +137,12 @@ impl FrozenDataset {
         Ok(Self { manifest, bars })
     }
 
-    pub fn manifest(&self) -> &DatasetManifest { &self.manifest }
-    pub fn bars(&self) -> &[OhlcvBar] { &self.bars }
+    pub fn manifest(&self) -> &DatasetManifest {
+        &self.manifest
+    }
+    pub fn bars(&self) -> &[OhlcvBar] {
+        &self.bars
+    }
 
     /// Recompute the canonical hash before a replay or experiment.
     pub fn verify_integrity(&self) -> Result<(), DatasetError> {
@@ -123,11 +156,18 @@ impl FrozenDataset {
             return Err(DatasetError::HashMismatch);
         }
         let actual = calculate_hash(
-            &self.manifest.dataset_id, &self.manifest.instrument,
-            self.manifest.bar_interval_ms, first.timestamp_ms, last.timestamp_ms,
+            &self.manifest.dataset_id,
+            &self.manifest.instrument,
+            self.manifest.bar_interval_ms,
+            first.timestamp_ms,
+            last.timestamp_ms,
             &self.bars,
         )?;
-        if actual == self.manifest.sha256 { Ok(()) } else { Err(DatasetError::HashMismatch) }
+        if actual == self.manifest.sha256 {
+            Ok(())
+        } else {
+            Err(DatasetError::HashMismatch)
+        }
     }
 }
 
@@ -175,10 +215,15 @@ fn calculate_hash(
 /// Parse a deliberately strict CSV contract. The input is already bounded by
 /// MAX_CSV_BYTES at the I/O boundary; no implicit timezone or float parsing occurs.
 pub fn parse_ohlcv_csv(input: &str) -> Result<Vec<OhlcvBar>, DatasetError> {
-    if input.len() > MAX_CSV_BYTES { return Err(DatasetError::CsvTooLarge); }
+    if input.len() > MAX_CSV_BYTES {
+        return Err(DatasetError::CsvTooLarge);
+    }
     let mut lines = input.lines();
-    let header = lines.next().ok_or(DatasetError::InvalidCsvHeader)?
-        .trim_end_matches('\r').trim();
+    let header = lines
+        .next()
+        .ok_or(DatasetError::InvalidCsvHeader)?
+        .trim_end_matches('\r')
+        .trim();
     if header != "timestamp_ms,open,high,low,close,volume" {
         return Err(DatasetError::InvalidCsvHeader);
     }
@@ -186,11 +231,19 @@ pub fn parse_ohlcv_csv(input: &str) -> Result<Vec<OhlcvBar>, DatasetError> {
     let mut bars = Vec::new();
     for line in lines {
         let line = line.trim_end_matches('\r').trim();
-        if line.is_empty() { continue; }
-        if bars.len() >= MAX_DATASET_BARS { return Err(DatasetError::TooManyBars); }
+        if line.is_empty() {
+            continue;
+        }
+        if bars.len() >= MAX_DATASET_BARS {
+            return Err(DatasetError::TooManyBars);
+        }
         let fields = line.split(',').map(str::trim).collect::<Vec<_>>();
-        if fields.len() != 6 { return Err(DatasetError::InvalidCsvRow); }
-        let timestamp_ms = fields[0].parse::<i64>().map_err(|_| DatasetError::InvalidCsvRow)?;
+        if fields.len() != 6 {
+            return Err(DatasetError::InvalidCsvRow);
+        }
+        let timestamp_ms = fields[0]
+            .parse::<i64>()
+            .map_err(|_| DatasetError::InvalidCsvRow)?;
         let open = Decimal::from_str(fields[1]).map_err(|_| DatasetError::InvalidCsvRow)?;
         let high = Decimal::from_str(fields[2]).map_err(|_| DatasetError::InvalidCsvRow)?;
         let low = Decimal::from_str(fields[3]).map_err(|_| DatasetError::InvalidCsvRow)?;
@@ -200,7 +253,9 @@ pub fn parse_ohlcv_csv(input: &str) -> Result<Vec<OhlcvBar>, DatasetError> {
             .map_err(|_| DatasetError::InvalidCsvRow)?;
         bars.push(bar);
     }
-    if bars.is_empty() { return Err(DatasetError::InvalidBars); }
+    if bars.is_empty() {
+        return Err(DatasetError::InvalidBars);
+    }
     Ok(bars)
 }
 
@@ -218,16 +273,23 @@ impl ChronologicalSplit {
         train_bps: u16,
         validation_bps: u16,
     ) -> Result<Self, DatasetError> {
-        if bar_count < 3 || train_bps == 0 || validation_bps == 0
+        if bar_count < 3
+            || train_bps == 0
+            || validation_bps == 0
             || u32::from(train_bps) + u32::from(validation_bps) >= 10_000
         {
             return Err(DatasetError::InvalidSplit);
         }
-        let train_end = bar_count.checked_mul(usize::from(train_bps))
-            .ok_or(DatasetError::ArithmeticOverflow)? / BASIS_POINTS;
-        let validation_count = bar_count.checked_mul(usize::from(validation_bps))
-            .ok_or(DatasetError::ArithmeticOverflow)? / BASIS_POINTS;
-        let validation_end = train_end.checked_add(validation_count)
+        let train_end = bar_count
+            .checked_mul(usize::from(train_bps))
+            .ok_or(DatasetError::ArithmeticOverflow)?
+            / BASIS_POINTS;
+        let validation_count = bar_count
+            .checked_mul(usize::from(validation_bps))
+            .ok_or(DatasetError::ArithmeticOverflow)?
+            / BASIS_POINTS;
+        let validation_end = train_end
+            .checked_add(validation_count)
             .ok_or(DatasetError::ArithmeticOverflow)?;
         if train_end == 0 || validation_count == 0 || validation_end >= bar_count {
             return Err(DatasetError::InvalidSplit);
@@ -239,9 +301,15 @@ impl ChronologicalSplit {
         })
     }
 
-    pub fn train(&self) -> Range<usize> { self.train.clone() }
-    pub fn validation(&self) -> Range<usize> { self.validation.clone() }
-    pub fn test(&self) -> Range<usize> { self.test.clone() }
+    pub fn train(&self) -> Range<usize> {
+        self.train.clone()
+    }
+    pub fn validation(&self) -> Range<usize> {
+        self.validation.clone()
+    }
+    pub fn test(&self) -> Range<usize> {
+        self.test.clone()
+    }
 }
 
 /// A walk-forward test window uses all preceding bars only as indicator warm-up.
@@ -252,8 +320,12 @@ pub struct WalkForwardWindow {
 }
 
 impl WalkForwardWindow {
-    pub const fn test_start(&self) -> usize { self.test_start }
-    pub const fn test_end(&self) -> usize { self.test_end }
+    pub const fn test_start(&self) -> usize {
+        self.test_start
+    }
+    pub const fn test_end(&self) -> usize {
+        self.test_end
+    }
 }
 
 pub fn walk_forward_windows(
@@ -262,20 +334,29 @@ pub fn walk_forward_windows(
     test_bars: usize,
     step_bars: usize,
 ) -> Result<Vec<WalkForwardWindow>, DatasetError> {
-    if warmup_bars == 0 || test_bars == 0 || step_bars == 0
-        || warmup_bars >= bar_count
-    {
+    if warmup_bars == 0 || test_bars == 0 || step_bars == 0 || warmup_bars >= bar_count {
         return Err(DatasetError::InvalidSplit);
     }
     let mut windows = Vec::new();
     let mut start = warmup_bars;
     while let Some(end) = start.checked_add(test_bars) {
-        if end > bar_count { break; }
-        windows.push(WalkForwardWindow { test_start: start, test_end: end });
-        start = start.checked_add(step_bars).ok_or(DatasetError::ArithmeticOverflow)?;
-        if windows.len() > 10_000 { return Err(DatasetError::InvalidSplit); }
+        if end > bar_count {
+            break;
+        }
+        windows.push(WalkForwardWindow {
+            test_start: start,
+            test_end: end,
+        });
+        start = start
+            .checked_add(step_bars)
+            .ok_or(DatasetError::ArithmeticOverflow)?;
+        if windows.len() > 10_000 {
+            return Err(DatasetError::InvalidSplit);
+        }
     }
-    if windows.is_empty() { return Err(DatasetError::InvalidSplit); }
+    if windows.is_empty() {
+        return Err(DatasetError::InvalidSplit);
+    }
     Ok(windows)
 }
 
@@ -283,26 +364,35 @@ pub fn walk_forward_windows(
 mod tests {
     #![allow(clippy::expect_used)]
 
-    use super::{ChronologicalSplit, DatasetError, FrozenDataset, parse_ohlcv_csv, walk_forward_windows};
+    use super::{
+        ChronologicalSplit, DatasetError, FrozenDataset, parse_ohlcv_csv, walk_forward_windows,
+    };
     use std::str::FromStr;
     use trading_analytics::OhlcvBar;
     use trading_domain::{Decimal, InstrumentId, Venue};
 
-    fn d(value: &str) -> Decimal { Decimal::from_str(value).expect("decimal fixture") }
+    fn d(value: &str) -> Decimal {
+        Decimal::from_str(value).expect("decimal fixture")
+    }
     fn instrument() -> InstrumentId {
         InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD").expect("instrument")
     }
     fn bars(count: i64) -> Vec<OhlcvBar> {
-        (1..=count).map(|n| OhlcvBar::new(
-            n * 60_000, d("100"), d("102"), d("99"), d("101"), d("5"),
-        ).expect("bar")).collect()
+        (1..=count)
+            .map(|n| {
+                OhlcvBar::new(n * 60_000, d("100"), d("102"), d("99"), d("101"), d("5"))
+                    .expect("bar")
+            })
+            .collect()
     }
 
     #[test]
     fn frozen_dataset_hash_is_stable_and_bound_to_metadata() {
-        let data = FrozenDataset::freeze("fixture-v1", instrument(), 60_000, bars(4)).expect("freeze");
+        let data =
+            FrozenDataset::freeze("fixture-v1", instrument(), 60_000, bars(4)).expect("freeze");
         assert!(data.verify_integrity().is_ok());
-        let different = FrozenDataset::freeze("fixture-v2", instrument(), 60_000, bars(4)).expect("freeze");
+        let different =
+            FrozenDataset::freeze("fixture-v2", instrument(), 60_000, bars(4)).expect("freeze");
         assert_ne!(data.manifest().sha256(), different.manifest().sha256());
         assert_eq!(data.manifest().bar_count(), 4);
     }
@@ -315,7 +405,9 @@ mod tests {
             FrozenDataset::freeze("fixture", instrument(), 60_000, irregular).err(),
             Some(DatasetError::IrregularTimestamps),
         );
-        assert!(parse_ohlcv_csv("timestamp_ms,open,high,low,close,volume\n1,1,0.5,0.2,1,3\n").is_err());
+        assert!(
+            parse_ohlcv_csv("timestamp_ms,open,high,low,close,volume\n1,1,0.5,0.2,1,3\n").is_err()
+        );
     }
 
     #[test]
@@ -327,6 +419,11 @@ mod tests {
         assert_eq!(split.train(), 0..60);
         assert_eq!(split.validation(), 60..80);
         assert_eq!(split.test(), 80..100);
-        assert_eq!(walk_forward_windows(100, 40, 20, 20).expect("windows").len(), 3);
+        assert_eq!(
+            walk_forward_windows(100, 40, 20, 20)
+                .expect("windows")
+                .len(),
+            3
+        );
     }
 }

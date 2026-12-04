@@ -22,17 +22,30 @@ impl OhlcvBar {
         close: Decimal,
         volume: Decimal,
     ) -> Result<Self, IndicatorError> {
-        let bar = Self { timestamp_ms, open, high, low, close, volume };
+        let bar = Self {
+            timestamp_ms,
+            open,
+            high,
+            low,
+            close,
+            volume,
+        };
         validate_bars(std::slice::from_ref(&bar))?;
         Ok(bar)
     }
 }
 
 pub fn validate_bars(bars: &[OhlcvBar]) -> Result<(), IndicatorError> {
-    if bars.is_empty() { return Err(IndicatorError::InsufficientData); }
+    if bars.is_empty() {
+        return Err(IndicatorError::InsufficientData);
+    }
     for (index, bar) in bars.iter().enumerate() {
-        if bar.timestamp_ms < 0 || !bar.open.is_positive() || !bar.high.is_positive()
-            || !bar.low.is_positive() || !bar.close.is_positive() || !bar.volume.is_non_negative()
+        if bar.timestamp_ms < 0
+            || !bar.open.is_positive()
+            || !bar.high.is_positive()
+            || !bar.low.is_positive()
+            || !bar.close.is_positive()
+            || !bar.volume.is_non_negative()
         {
             return Err(IndicatorError::InvalidBar);
         }
@@ -41,8 +54,11 @@ pub fn validate_bars(bars: &[OhlcvBar]) -> Result<(), IndicatorError> {
         let high_low = compare(bar.high, bar.low)?;
         let low_open = compare(bar.low, bar.open)?;
         let low_close = compare(bar.low, bar.close)?;
-        if high_open.is_lt() || high_close.is_lt() || high_low.is_lt()
-            || low_open.is_gt() || low_close.is_gt()
+        if high_open.is_lt()
+            || high_close.is_lt()
+            || high_low.is_lt()
+            || low_open.is_gt()
+            || low_close.is_gt()
         {
             return Err(IndicatorError::InvalidBar);
         }
@@ -62,7 +78,9 @@ mod tests {
     #![allow(clippy::expect_used)]
     use super::{OhlcvBar, validate_bars};
     use trading_domain::Decimal;
-    fn d(value: i128) -> Decimal { Decimal::new(value, 0).expect("fixture") }
+    fn d(value: i128) -> Decimal {
+        Decimal::new(value, 0).expect("fixture")
+    }
 
     #[test]
     fn validates_ohlc_geometry_and_time_order() {

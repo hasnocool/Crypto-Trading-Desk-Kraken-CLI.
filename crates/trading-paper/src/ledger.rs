@@ -1,7 +1,7 @@
+use crate::PaperRiskAuthorization;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use trading_domain::{Decimal, InstrumentId, OrderSide, TradeCandidate, Venue};
-use crate::PaperRiskAuthorization;
 
 const DAY_MS: i64 = 86_400_000;
 const SCALE: u32 = 12;
@@ -226,7 +226,9 @@ impl PaperLedger {
         }
         let mut ledger = Self::empty();
         ledger.record(
-            PaperEventKind::SessionStarted { starting_cash: starting_cash.to_string() },
+            PaperEventKind::SessionStarted {
+                starting_cash: starting_cash.to_string(),
+            },
             started_at_ms,
         )?;
         Ok(ledger)
@@ -268,7 +270,12 @@ impl PaperLedger {
             .map_err(|_| LedgerError::InvalidEventSequence)?
             .checked_add(1)
             .ok_or(LedgerError::InvalidEventSequence)?;
-        self.apply_and_store(PaperEvent { schema_version: PAPER_EVENT_SCHEMA_VERSION, sequence, occurred_at_ms, kind })
+        self.apply_and_store(PaperEvent {
+            schema_version: PAPER_EVENT_SCHEMA_VERSION,
+            sequence,
+            occurred_at_ms,
+            kind,
+        })
     }
 
     fn apply_and_store(&mut self, event: PaperEvent) -> Result<(), LedgerError> {
@@ -313,21 +320,39 @@ impl PaperLedger {
                 self.utc_day = event.occurred_at_ms / DAY_MS;
             }
             PaperEventKind::OrderSubmitted {
-                order_id, idempotency_key, candidate_id, snapshot_id, symbol, base, quote,
-                side, order_type, requested_quantity, limit_price, stop_price, target_price,
-                expires_at_ms, exit_reason,
+                order_id,
+                idempotency_key,
+                candidate_id,
+                snapshot_id,
+                symbol,
+                base,
+                quote,
+                side,
+                order_type,
+                requested_quantity,
+                limit_price,
+                stop_price,
+                target_price,
+                expires_at_ms,
+                exit_reason,
             } => {
-                if order_id.trim().is_empty() || idempotency_key.trim().is_empty()
-                    || candidate_id.trim().is_empty() || snapshot_id.trim().is_empty()
-                    || candidate_id.len() > 128 || snapshot_id.len() > 256
-                    || idempotency_key.len() > 128 || order_id.len() > 128
-                    || self.orders.iter().any(|order| order.order_id == *order_id
-                        || order.idempotency_key == *idempotency_key)
+                if order_id.trim().is_empty()
+                    || idempotency_key.trim().is_empty()
+                    || candidate_id.trim().is_empty()
+                    || snapshot_id.trim().is_empty()
+                    || candidate_id.len() > 128
+                    || snapshot_id.len() > 256
+                    || idempotency_key.len() > 128
+                    || order_id.len() > 128
+                    || self.orders.iter().any(|order| {
+                        order.order_id == *order_id || order.idempotency_key == *idempotency_key
+                    })
                 {
                     return Err(LedgerError::IdempotencyConflict);
                 }
-                let instrument = InstrumentId::new(Venue::Kraken, symbol.clone(), base.clone(), quote.clone())
-                    .map_err(|_| LedgerError::InvalidOrder)?;
+                let instrument =
+                    InstrumentId::new(Venue::Kraken, symbol.clone(), base.clone(), quote.clone())
+                        .map_err(|_| LedgerError::InvalidOrder)?;
                 if instrument.symbol() != symbol {
                     return Err(LedgerError::InvalidOrder);
                 }
@@ -340,8 +365,12 @@ impl PaperLedger {
                 let target_price = target_price.as_deref().map(parse_decimal).transpose()?;
                 match side {
                     PaperOrderSide::Buy => {
-                        if self.paused || self.killed || *order_type != PaperOrderType::Limit
-                            || limit_price.is_none() || stop_price.is_none() || target_price.is_none()
+                        if self.paused
+                            || self.killed
+                            || *order_type != PaperOrderType::Limit
+                            || limit_price.is_none()
+                            || stop_price.is_none()
+                            || target_price.is_none()
                             || !matches!((limit_price, stop_price, target_price),
                                 (Some(limit), Some(stop), Some(target))
                                     if stop.checked_cmp(limit).is_some_and(|value| value.is_lt())
@@ -349,35 +378,55 @@ impl PaperLedger {
                             || expires_at_ms.is_none_or(|expiry| expiry <= event.occurred_at_ms)
                             || exit_reason.is_some()
                         {
-                            return Err(if self.killed { LedgerError::TradingKilled } else if self.paused {
+                            return Err(if self.killed {
+                                LedgerError::TradingKilled
+                            } else if self.paused {
                                 LedgerError::TradingPaused
-                            } else { LedgerError::InvalidOrder });
+                            } else {
+                                LedgerError::InvalidOrder
+                            });
                         }
                     }
                     PaperOrderSide::Sell => {
-                        let position = self.positions.iter().find(|position| position.candidate_id == *candidate_id)
+                        let position = self
+                            .positions
+                            .iter()
+                            .find(|position| position.candidate_id == *candidate_id)
                             .ok_or(LedgerError::UnknownPosition)?;
                         if position.instrument != instrument
                             || stop_price != Some(position.stop_price)
                             || target_price != Some(position.target_price)
-                            || self.orders.iter().any(|order| order.candidate_id == *candidate_id
-                                && order.side == PaperOrderSide::Sell && order.status.is_open())
+                            || self.orders.iter().any(|order| {
+                                order.candidate_id == *candidate_id
+                                    && order.side == PaperOrderSide::Sell
+                                    && order.status.is_open()
+                            })
                         {
                             return Err(LedgerError::InvalidOrder);
                         }
                         if *exit_reason == Some(PaperExitReason::TakeProfit)
-                            && limit_price.is_none_or(|limit| limit.checked_cmp(position.target_price)
-                                .is_none_or(|value| value.is_lt()))
+                            && limit_price.is_none_or(|limit| {
+                                limit
+                                    .checked_cmp(position.target_price)
+                                    .is_none_or(|value| value.is_lt())
+                            })
                         {
                             return Err(LedgerError::InvalidOrder);
                         }
                         let exit_type_valid = match (*order_type, *exit_reason) {
-                            (PaperOrderType::Market, Some(PaperExitReason::StopLoss | PaperExitReason::Manual)) => limit_price.is_none(),
-                            (PaperOrderType::Limit, Some(PaperExitReason::TakeProfit)) => limit_price.is_some(),
+                            (
+                                PaperOrderType::Market,
+                                Some(PaperExitReason::StopLoss | PaperExitReason::Manual),
+                            ) => limit_price.is_none(),
+                            (PaperOrderType::Limit, Some(PaperExitReason::TakeProfit)) => {
+                                limit_price.is_some()
+                            }
                             _ => false,
                         };
                         if !exit_type_valid
-                            || quantity.checked_cmp(position.quantity).is_none_or(|value| value.is_gt())
+                            || quantity
+                                .checked_cmp(position.quantity)
+                                .is_none_or(|value| value.is_gt())
                         {
                             return Err(LedgerError::InvalidOrder);
                         }
@@ -404,7 +453,13 @@ impl PaperLedger {
                 });
             }
             PaperEventKind::FillRecorded {
-                fill_id, order_id, side, quantity, price, fee_paid, exit_reason,
+                fill_id,
+                order_id,
+                side,
+                quantity,
+                price,
+                fee_paid,
+                exit_reason,
             } => {
                 if fill_id.trim().is_empty()
                     || self.events.iter().any(|stored| matches!(
@@ -419,12 +474,20 @@ impl PaperLedger {
                 if !quantity.is_positive() || !price.is_positive() || !fee.is_non_negative() {
                     return Err(LedgerError::InvalidFill);
                 }
-                let order_index = self.orders.iter().position(|order| order.order_id == *order_id)
+                let order_index = self
+                    .orders
+                    .iter()
+                    .position(|order| order.order_id == *order_id)
                     .ok_or(LedgerError::UnknownOrder)?;
                 let order = &self.orders[order_index];
-                let remaining = order.remaining_quantity().ok_or(LedgerError::ArithmeticOverflow)?;
-                if !order.status.is_open() || order.side != *side
-                    || quantity.checked_cmp(remaining).is_none_or(|value| value.is_gt())
+                let remaining = order
+                    .remaining_quantity()
+                    .ok_or(LedgerError::ArithmeticOverflow)?;
+                if !order.status.is_open()
+                    || order.side != *side
+                    || quantity
+                        .checked_cmp(remaining)
+                        .is_none_or(|value| value.is_gt())
                     || order.exit_reason != *exit_reason
                 {
                     return Err(LedgerError::InvalidFill);
@@ -436,10 +499,16 @@ impl PaperLedger {
                 let order = &self.orders[order_index];
                 let fill_price_valid = match (order.order_type, order.side) {
                     (PaperOrderType::Market, _) => true,
-                    (PaperOrderType::Limit, PaperOrderSide::Buy) => order.limit_price
-                        .is_some_and(|limit| price.checked_cmp(limit).is_some_and(|value| value.is_le())),
-                    (PaperOrderType::Limit, PaperOrderSide::Sell) => order.limit_price
-                        .is_some_and(|limit| price.checked_cmp(limit).is_some_and(|value| value.is_ge())),
+                    (PaperOrderType::Limit, PaperOrderSide::Buy) => {
+                        order.limit_price.is_some_and(|limit| {
+                            price.checked_cmp(limit).is_some_and(|value| value.is_le())
+                        })
+                    }
+                    (PaperOrderType::Limit, PaperOrderSide::Sell) => {
+                        order.limit_price.is_some_and(|limit| {
+                            price.checked_cmp(limit).is_some_and(|value| value.is_ge())
+                        })
+                    }
                 };
                 if !fill_price_valid {
                     return Err(LedgerError::InvalidFill);
@@ -449,28 +518,40 @@ impl PaperLedger {
                         if exit_reason.is_some() {
                             return Err(LedgerError::InvalidFill);
                         }
-                        let debit = notional.checked_add(fee).ok_or(LedgerError::ArithmeticOverflow)?;
-                        let new_cash = self.cash.checked_sub(debit).ok_or(LedgerError::ArithmeticOverflow)?;
+                        let debit = notional
+                            .checked_add(fee)
+                            .ok_or(LedgerError::ArithmeticOverflow)?;
+                        let new_cash = self
+                            .cash
+                            .checked_sub(debit)
+                            .ok_or(LedgerError::ArithmeticOverflow)?;
                         if !new_cash.is_non_negative() {
                             return Err(LedgerError::InsufficientCash);
                         }
                         let order = &self.orders[order_index];
-                        if let Some(position_index) = self.positions.iter().position(|position|
-                            position.candidate_id == order.candidate_id)
+                        if let Some(position_index) = self
+                            .positions
+                            .iter()
+                            .position(|position| position.candidate_id == order.candidate_id)
                         {
                             let position = &mut self.positions[position_index];
                             let old_notional = mul(position.average_entry_price, position.quantity)
                                 .ok_or(LedgerError::ArithmeticOverflow)?;
-                            let total_quantity = position.quantity.checked_add(quantity)
+                            let total_quantity = position
+                                .quantity
+                                .checked_add(quantity)
                                 .ok_or(LedgerError::ArithmeticOverflow)?;
-                            let total_notional = old_notional.checked_add(notional)
+                            let total_notional = old_notional
+                                .checked_add(notional)
                                 .ok_or(LedgerError::ArithmeticOverflow)?;
                             position.average_entry_price = total_notional
                                 .checked_div_to_scale(total_quantity, SCALE)
                                 .ok_or(LedgerError::ArithmeticOverflow)?;
                             position.quantity = total_quantity;
-                            position.entry_fees_remaining = position.entry_fees_remaining
-                                .checked_add(fee).ok_or(LedgerError::ArithmeticOverflow)?;
+                            position.entry_fees_remaining = position
+                                .entry_fees_remaining
+                                .checked_add(fee)
+                                .ok_or(LedgerError::ArithmeticOverflow)?;
                             position.mark_price = price;
                         } else {
                             let order = &self.orders[order_index];
@@ -492,54 +573,86 @@ impl PaperLedger {
                         self.cash = new_cash;
                     }
                     PaperOrderSide::Sell => {
-                        let position_index = self.positions.iter().position(|position|
-                            position.candidate_id == self.orders[order_index].candidate_id)
+                        let position_index = self
+                            .positions
+                            .iter()
+                            .position(|position| {
+                                position.candidate_id == self.orders[order_index].candidate_id
+                            })
                             .ok_or(LedgerError::UnknownPosition)?;
                         let position = &self.positions[position_index];
-                        if quantity.checked_cmp(position.quantity).is_none_or(|value| value.is_gt()) {
+                        if quantity
+                            .checked_cmp(position.quantity)
+                            .is_none_or(|value| value.is_gt())
+                        {
                             return Err(LedgerError::InvalidFill);
                         }
-                        let allocated_entry_fee = position.entry_fees_remaining
+                        let allocated_entry_fee = position
+                            .entry_fees_remaining
                             .checked_mul_to_scale(quantity, SCALE)
                             .and_then(|value| value.checked_div_to_scale(position.quantity, SCALE))
                             .ok_or(LedgerError::ArithmeticOverflow)?;
-                        let gross_pnl = price.checked_sub(position.average_entry_price)
+                        let gross_pnl = price
+                            .checked_sub(position.average_entry_price)
                             .and_then(|difference| mul(difference, quantity))
                             .ok_or(LedgerError::ArithmeticOverflow)?;
-                        let net_pnl = gross_pnl.checked_sub(fee)
+                        let net_pnl = gross_pnl
+                            .checked_sub(fee)
                             .and_then(|value| value.checked_sub(allocated_entry_fee))
                             .ok_or(LedgerError::ArithmeticOverflow)?;
-                        let proceeds = notional.checked_sub(fee).ok_or(LedgerError::ArithmeticOverflow)?;
-                        let new_cash = self.cash.checked_add(proceeds).ok_or(LedgerError::ArithmeticOverflow)?;
-                        self.realized_net_pnl = self.realized_net_pnl.checked_add(net_pnl)
+                        let proceeds = notional
+                            .checked_sub(fee)
+                            .ok_or(LedgerError::ArithmeticOverflow)?;
+                        let new_cash = self
+                            .cash
+                            .checked_add(proceeds)
+                            .ok_or(LedgerError::ArithmeticOverflow)?;
+                        self.realized_net_pnl = self
+                            .realized_net_pnl
+                            .checked_add(net_pnl)
                             .ok_or(LedgerError::ArithmeticOverflow)?;
                         self.cash = new_cash;
-                        let remaining_quantity = position.quantity.checked_sub(quantity)
+                        let remaining_quantity = position
+                            .quantity
+                            .checked_sub(quantity)
                             .ok_or(LedgerError::ArithmeticOverflow)?;
                         if remaining_quantity.is_positive() {
                             let position = &mut self.positions[position_index];
                             position.quantity = remaining_quantity;
-                            position.entry_fees_remaining = position.entry_fees_remaining
-                                .checked_sub(allocated_entry_fee).ok_or(LedgerError::ArithmeticOverflow)?;
+                            position.entry_fees_remaining = position
+                                .entry_fees_remaining
+                                .checked_sub(allocated_entry_fee)
+                                .ok_or(LedgerError::ArithmeticOverflow)?;
                         } else {
                             self.positions.remove(position_index);
                         }
                     }
                 }
-                self.fees_paid = self.fees_paid.checked_add(fee).ok_or(LedgerError::ArithmeticOverflow)?;
+                self.fees_paid = self
+                    .fees_paid
+                    .checked_add(fee)
+                    .ok_or(LedgerError::ArithmeticOverflow)?;
                 let order = &mut self.orders[order_index];
                 let old_filled_notional = match order.average_fill_price {
-                    Some(average) => mul(average, order.filled_quantity).ok_or(LedgerError::ArithmeticOverflow)?,
+                    Some(average) => mul(average, order.filled_quantity)
+                        .ok_or(LedgerError::ArithmeticOverflow)?,
                     None => Decimal::zero(),
                 };
-                let new_filled = order.filled_quantity.checked_add(quantity)
+                let new_filled = order
+                    .filled_quantity
+                    .checked_add(quantity)
                     .ok_or(LedgerError::ArithmeticOverflow)?;
-                let new_notional = old_filled_notional.checked_add(notional)
+                let new_notional = old_filled_notional
+                    .checked_add(notional)
                     .ok_or(LedgerError::ArithmeticOverflow)?;
-                order.average_fill_price = Some(new_notional.checked_div_to_scale(new_filled, SCALE)
-                    .ok_or(LedgerError::ArithmeticOverflow)?);
+                order.average_fill_price = Some(
+                    new_notional
+                        .checked_div_to_scale(new_filled, SCALE)
+                        .ok_or(LedgerError::ArithmeticOverflow)?,
+                );
                 order.filled_quantity = new_filled;
-                order.status = if new_filled.checked_cmp(order.requested_quantity)
+                order.status = if new_filled
+                    .checked_cmp(order.requested_quantity)
                     .is_some_and(|value| value.is_ge())
                 {
                     PaperOrderStatus::Filled
@@ -551,16 +664,25 @@ impl PaperLedger {
                 if reason.trim().is_empty() || reason.len() > 256 {
                     return Err(LedgerError::InvalidEvent);
                 }
-                let order = self.orders.iter_mut().find(|order| order.order_id == *order_id)
+                let order = self
+                    .orders
+                    .iter_mut()
+                    .find(|order| order.order_id == *order_id)
                     .ok_or(LedgerError::UnknownOrder)?;
                 if !order.status.is_open() {
                     return Err(LedgerError::InvalidOrder);
                 }
                 order.status = PaperOrderStatus::Cancelled;
             }
-            PaperEventKind::RiskRejected { candidate_id, snapshot_id, reasons } => {
-                if candidate_id.trim().is_empty() || snapshot_id.trim().is_empty()
-                    || reasons.is_empty() || reasons.iter().any(|reason| reason.trim().is_empty())
+            PaperEventKind::RiskRejected {
+                candidate_id,
+                snapshot_id,
+                reasons,
+            } => {
+                if candidate_id.trim().is_empty()
+                    || snapshot_id.trim().is_empty()
+                    || reasons.is_empty()
+                    || reasons.iter().any(|reason| reason.trim().is_empty())
                 {
                     return Err(LedgerError::InvalidEvent);
                 }
@@ -589,11 +711,18 @@ impl PaperLedger {
                 if !price.is_positive() || symbol.trim().is_empty() {
                     return Err(LedgerError::InvalidEvent);
                 }
-                for position in self.positions.iter_mut().filter(|position| position.instrument.symbol() == symbol) {
+                for position in self
+                    .positions
+                    .iter_mut()
+                    .filter(|position| position.instrument.symbol() == symbol)
+                {
                     position.mark_price = price;
                 }
             }
-            PaperEventKind::DayRolled { utc_day, starting_equity } => {
+            PaperEventKind::DayRolled {
+                utc_day,
+                starting_equity,
+            } => {
                 let equity = parse_decimal(starting_equity)?;
                 if *utc_day <= self.utc_day || !equity.is_positive() {
                     return Err(LedgerError::InvalidEvent);
@@ -616,8 +745,14 @@ impl PaperLedger {
             || authorized.candidate_id() != &candidate.candidate_id
             || authorized.side() != OrderSide::Buy
             || authorized.instrument_symbol() != candidate.instrument.symbol()
-            || authorized.limit_price().checked_cmp(candidate.stop).is_none_or(|value| !value.is_gt())
-            || candidate.target.checked_cmp(authorized.limit_price()).is_none_or(|value| !value.is_gt())
+            || authorized
+                .limit_price()
+                .checked_cmp(candidate.stop)
+                .is_none_or(|value| !value.is_gt())
+            || candidate
+                .target
+                .checked_cmp(authorized.limit_price())
+                .is_none_or(|value| !value.is_gt())
         {
             return Err(LedgerError::InvalidOrder);
         }
@@ -683,10 +818,15 @@ impl PaperLedger {
         if (reason == PaperExitReason::TakeProfit) != take_profit_limit.is_some() {
             return Err(LedgerError::InvalidOrder);
         }
-        let position = self.positions.iter().find(|position| position.candidate_id == candidate_id)
+        let position = self
+            .positions
+            .iter()
+            .find(|position| position.candidate_id == candidate_id)
             .ok_or(LedgerError::UnknownPosition)?;
         if !quantity.is_positive()
-            || quantity.checked_cmp(position.quantity).is_none_or(|value| value.is_gt())
+            || quantity
+                .checked_cmp(position.quantity)
+                .is_none_or(|value| value.is_gt())
         {
             return Err(LedgerError::InvalidOrder);
         }
@@ -701,7 +841,11 @@ impl PaperLedger {
                 base: position.instrument.base().to_owned(),
                 quote: position.instrument.quote().to_owned(),
                 side: PaperOrderSide::Sell,
-                order_type: if reason == PaperExitReason::TakeProfit { PaperOrderType::Limit } else { PaperOrderType::Market },
+                order_type: if reason == PaperExitReason::TakeProfit {
+                    PaperOrderType::Limit
+                } else {
+                    PaperOrderType::Market
+                },
                 requested_quantity: quantity.to_string(),
                 limit_price: take_profit_limit.map(|value| value.to_string()),
                 stop_price: Some(position.stop_price.to_string()),
@@ -724,7 +868,10 @@ impl PaperLedger {
         exit_reason: Option<PaperExitReason>,
     ) -> Result<PaperFill, LedgerError> {
         let sequence = self.next_sequence()?;
-        let order = self.orders.iter().find(|order| order.order_id == order_id)
+        let order = self
+            .orders
+            .iter()
+            .find(|order| order.order_id == order_id)
             .ok_or(LedgerError::UnknownOrder)?;
         let fill = PaperFill {
             fill_id: format!("paper-fill-{sequence}"),
@@ -768,7 +915,12 @@ impl PaperLedger {
         )
     }
 
-    pub fn cancel_order(&mut self, order_id: &str, reason: &str, now_ms: i64) -> Result<(), LedgerError> {
+    pub fn cancel_order(
+        &mut self,
+        order_id: &str,
+        reason: &str,
+        now_ms: i64,
+    ) -> Result<(), LedgerError> {
         self.record(
             PaperEventKind::OrderCancelled {
                 order_id: order_id.to_owned(),
@@ -784,10 +936,14 @@ impl PaperLedger {
         reason: &str,
         now_ms: i64,
     ) -> Result<(), LedgerError> {
-        let pending = self.orders.iter()
-            .filter(|order| order.candidate_id == candidate_id
-                && order.side == PaperOrderSide::Buy
-                && order.status.is_open())
+        let pending = self
+            .orders
+            .iter()
+            .filter(|order| {
+                order.candidate_id == candidate_id
+                    && order.side == PaperOrderSide::Buy
+                    && order.status.is_open()
+            })
             .map(|order| order.order_id.clone())
             .collect::<Vec<_>>();
         for order_id in pending {
@@ -803,7 +959,12 @@ impl PaperLedger {
         if self.paused {
             return Ok(());
         }
-        self.record(PaperEventKind::TradingPaused { reason: reason.to_owned() }, now_ms)
+        self.record(
+            PaperEventKind::TradingPaused {
+                reason: reason.to_owned(),
+            },
+            now_ms,
+        )
     }
 
     pub fn resume(&mut self, now_ms: i64) -> Result<(), LedgerError> {
@@ -822,8 +983,15 @@ impl PaperLedger {
         if self.killed {
             return Ok(());
         }
-        self.record(PaperEventKind::TradingKilled { reason: reason.to_owned() }, now_ms)?;
-        let pending = self.orders.iter()
+        self.record(
+            PaperEventKind::TradingKilled {
+                reason: reason.to_owned(),
+            },
+            now_ms,
+        )?;
+        let pending = self
+            .orders
+            .iter()
             .filter(|order| order.side == PaperOrderSide::Buy && order.status.is_open())
             .map(|order| order.order_id.clone())
             .collect::<Vec<_>>();
@@ -833,18 +1001,32 @@ impl PaperLedger {
         Ok(())
     }
 
-    pub fn mark_market(&mut self, symbol: &str, price: Decimal, now_ms: i64) -> Result<(), LedgerError> {
-        if !self.positions.iter().any(|position| position.instrument.symbol() == symbol) {
+    pub fn mark_market(
+        &mut self,
+        symbol: &str,
+        price: Decimal,
+        now_ms: i64,
+    ) -> Result<(), LedgerError> {
+        if !self
+            .positions
+            .iter()
+            .any(|position| position.instrument.symbol() == symbol)
+        {
             return Ok(());
         }
-        let current = self.positions.iter()
+        let current = self
+            .positions
+            .iter()
             .find(|position| position.instrument.symbol() == symbol)
             .map(|position| position.mark_price);
         if current == Some(price) {
             return Ok(());
         }
         self.record(
-            PaperEventKind::MarketMarked { symbol: symbol.to_owned(), price: price.to_string() },
+            PaperEventKind::MarketMarked {
+                symbol: symbol.to_owned(),
+                price: price.to_string(),
+            },
             now_ms,
         )
     }
@@ -857,7 +1039,10 @@ impl PaperLedger {
         if utc_day > self.utc_day {
             let equity = self.equity()?;
             self.record(
-                PaperEventKind::DayRolled { utc_day, starting_equity: equity.to_string() },
+                PaperEventKind::DayRolled {
+                    utc_day,
+                    starting_equity: equity.to_string(),
+                },
                 now_ms,
             )?;
         }
@@ -865,37 +1050,56 @@ impl PaperLedger {
     }
 
     fn next_sequence(&self) -> Result<u64, LedgerError> {
-        u64::try_from(self.events.len()).map_err(|_| LedgerError::InvalidEventSequence)?
-            .checked_add(1).ok_or(LedgerError::InvalidEventSequence)
+        u64::try_from(self.events.len())
+            .map_err(|_| LedgerError::InvalidEventSequence)?
+            .checked_add(1)
+            .ok_or(LedgerError::InvalidEventSequence)
     }
 
     pub fn equity(&self) -> Result<Decimal, LedgerError> {
-        self.positions.iter().try_fold(self.cash, |total, position| {
-            let marked = mul(position.quantity, position.mark_price).ok_or(LedgerError::ArithmeticOverflow)?;
-            total.checked_add(marked).ok_or(LedgerError::ArithmeticOverflow)
-        })
+        self.positions
+            .iter()
+            .try_fold(self.cash, |total, position| {
+                let marked = mul(position.quantity, position.mark_price)
+                    .ok_or(LedgerError::ArithmeticOverflow)?;
+                total
+                    .checked_add(marked)
+                    .ok_or(LedgerError::ArithmeticOverflow)
+            })
     }
 
     pub fn daily_drawdown_bps(&self) -> Result<u32, LedgerError> {
-        let pnl = self.equity()?.checked_sub(self.day_start_equity)
+        let pnl = self
+            .equity()?
+            .checked_sub(self.day_start_equity)
             .ok_or(LedgerError::ArithmeticOverflow)?;
         if pnl.is_non_negative() {
             return Ok(0);
         }
         let loss = pnl.checked_abs().ok_or(LedgerError::ArithmeticOverflow)?;
-        let scaled_loss = loss.checked_mul_to_scale(dec(10_000, 0), SCALE)
+        let scaled_loss = loss
+            .checked_mul_to_scale(dec(10_000, 0), SCALE)
             .ok_or(LedgerError::ArithmeticOverflow)?;
-        let ratio = scaled_loss.checked_div_to_scale(self.day_start_equity, SCALE)
+        let ratio = scaled_loss
+            .checked_div_to_scale(self.day_start_equity, SCALE)
             .ok_or(LedgerError::ArithmeticOverflow)?;
-        let nearest = ratio.checked_div_to_scale(dec(1, 0), 0)
+        let nearest = ratio
+            .checked_div_to_scale(dec(1, 0), 0)
             .ok_or(LedgerError::ArithmeticOverflow)?;
-        let floor = if nearest.checked_cmp(ratio).is_some_and(|value| value.is_gt()) {
-            nearest.checked_sub(dec(1, 0)).ok_or(LedgerError::ArithmeticOverflow)?
+        let floor = if nearest
+            .checked_cmp(ratio)
+            .is_some_and(|value| value.is_gt())
+        {
+            nearest
+                .checked_sub(dec(1, 0))
+                .ok_or(LedgerError::ArithmeticOverflow)?
         } else {
             nearest
         };
         let ceiling = if floor.checked_cmp(ratio).is_some_and(|value| value.is_lt()) {
-            floor.checked_add(dec(1, 0)).ok_or(LedgerError::ArithmeticOverflow)?
+            floor
+                .checked_add(dec(1, 0))
+                .ok_or(LedgerError::ArithmeticOverflow)?
         } else {
             floor
         };
@@ -903,59 +1107,102 @@ impl PaperLedger {
     }
 
     pub fn open_risk(&self) -> Result<Decimal, LedgerError> {
-        let position_risk = self.positions.iter().try_fold(Decimal::zero(), |total, position| {
-            let unit_risk = position.average_entry_price.checked_sub(position.stop_price)
-                .ok_or(LedgerError::ArithmeticOverflow)?;
-            let exposure = mul(position.quantity, unit_risk).ok_or(LedgerError::ArithmeticOverflow)?;
-            total.checked_add(exposure).ok_or(LedgerError::ArithmeticOverflow)
-        })?;
-        self.orders.iter()
+        let position_risk =
+            self.positions
+                .iter()
+                .try_fold(Decimal::zero(), |total, position| {
+                    let unit_risk = position
+                        .average_entry_price
+                        .checked_sub(position.stop_price)
+                        .ok_or(LedgerError::ArithmeticOverflow)?;
+                    let exposure =
+                        mul(position.quantity, unit_risk).ok_or(LedgerError::ArithmeticOverflow)?;
+                    total
+                        .checked_add(exposure)
+                        .ok_or(LedgerError::ArithmeticOverflow)
+                })?;
+        self.orders
+            .iter()
             .filter(|order| order.side == PaperOrderSide::Buy && order.status.is_open())
             .try_fold(position_risk, |total, order| {
-                let remaining = order.remaining_quantity().ok_or(LedgerError::ArithmeticOverflow)?;
-                let unit = order.limit_price.ok_or(LedgerError::InvalidOrder)?
+                let remaining = order
+                    .remaining_quantity()
+                    .ok_or(LedgerError::ArithmeticOverflow)?;
+                let unit = order
+                    .limit_price
+                    .ok_or(LedgerError::InvalidOrder)?
                     .checked_sub(order.stop_price.ok_or(LedgerError::InvalidOrder)?)
                     .ok_or(LedgerError::ArithmeticOverflow)?;
                 let pending = mul(remaining, unit).ok_or(LedgerError::ArithmeticOverflow)?;
-                total.checked_add(pending).ok_or(LedgerError::ArithmeticOverflow)
+                total
+                    .checked_add(pending)
+                    .ok_or(LedgerError::ArithmeticOverflow)
             })
     }
 
     pub fn pending_buy_notional(&self) -> Result<Decimal, LedgerError> {
-        self.orders.iter()
+        self.orders
+            .iter()
             .filter(|order| order.side == PaperOrderSide::Buy && order.status.is_open())
             .try_fold(Decimal::zero(), |total, order| {
-                let remaining = order.remaining_quantity().ok_or(LedgerError::ArithmeticOverflow)?;
-                let notional = mul(remaining, order.limit_price.ok_or(LedgerError::InvalidOrder)?)
+                let remaining = order
+                    .remaining_quantity()
                     .ok_or(LedgerError::ArithmeticOverflow)?;
-                total.checked_add(notional).ok_or(LedgerError::ArithmeticOverflow)
+                let notional = mul(
+                    remaining,
+                    order.limit_price.ok_or(LedgerError::InvalidOrder)?,
+                )
+                .ok_or(LedgerError::ArithmeticOverflow)?;
+                total
+                    .checked_add(notional)
+                    .ok_or(LedgerError::ArithmeticOverflow)
             })
     }
 
     pub fn asset_notional(&self, symbol: &str) -> Result<Decimal, LedgerError> {
-        let positions = self.positions.iter()
+        let positions = self
+            .positions
+            .iter()
             .filter(|position| position.instrument.symbol() == symbol)
             .try_fold(Decimal::zero(), |total, position| {
                 let value = mul(position.quantity, position.mark_price)
                     .ok_or(LedgerError::ArithmeticOverflow)?;
-                total.checked_add(value).ok_or(LedgerError::ArithmeticOverflow)
+                total
+                    .checked_add(value)
+                    .ok_or(LedgerError::ArithmeticOverflow)
             })?;
-        self.orders.iter()
-            .filter(|order| order.side == PaperOrderSide::Buy
-                && order.status.is_open() && order.instrument.symbol() == symbol)
+        self.orders
+            .iter()
+            .filter(|order| {
+                order.side == PaperOrderSide::Buy
+                    && order.status.is_open()
+                    && order.instrument.symbol() == symbol
+            })
             .try_fold(positions, |total, order| {
-                let remaining = order.remaining_quantity().ok_or(LedgerError::ArithmeticOverflow)?;
-                let value = mul(remaining, order.limit_price.ok_or(LedgerError::InvalidOrder)?)
+                let remaining = order
+                    .remaining_quantity()
                     .ok_or(LedgerError::ArithmeticOverflow)?;
-                total.checked_add(value).ok_or(LedgerError::ArithmeticOverflow)
+                let value = mul(
+                    remaining,
+                    order.limit_price.ok_or(LedgerError::InvalidOrder)?,
+                )
+                .ok_or(LedgerError::ArithmeticOverflow)?;
+                total
+                    .checked_add(value)
+                    .ok_or(LedgerError::ArithmeticOverflow)
             })
     }
 
     pub fn active_position_count(&self) -> usize {
-        let mut ids = self.positions.iter().map(|position| position.candidate_id.as_str())
+        let mut ids = self
+            .positions
+            .iter()
+            .map(|position| position.candidate_id.as_str())
             .collect::<std::collections::HashSet<_>>();
-        for order in self.orders.iter().filter(|order|
-            order.side == PaperOrderSide::Buy && order.status.is_open())
+        for order in self
+            .orders
+            .iter()
+            .filter(|order| order.side == PaperOrderSide::Buy && order.status.is_open())
         {
             ids.insert(order.candidate_id.as_str());
         }
@@ -963,30 +1210,60 @@ impl PaperLedger {
     }
 
     pub fn order_by_idempotency_key(&self, key: &str) -> Option<&PaperOrder> {
-        self.orders.iter().find(|order| order.idempotency_key == key)
+        self.orders
+            .iter()
+            .find(|order| order.idempotency_key == key)
     }
 
     pub fn has_open_exit_order(&self, candidate_id: &str) -> bool {
-        self.orders.iter().any(|order| order.candidate_id == candidate_id
-            && order.side == PaperOrderSide::Sell && order.status.is_open())
+        self.orders.iter().any(|order| {
+            order.candidate_id == candidate_id
+                && order.side == PaperOrderSide::Sell
+                && order.status.is_open()
+        })
     }
 
     pub fn open_exit_order(&self, candidate_id: &str) -> Option<&PaperOrder> {
-        self.orders.iter().find(|order| order.candidate_id == candidate_id
-            && order.side == PaperOrderSide::Sell && order.status.is_open())
+        self.orders.iter().find(|order| {
+            order.candidate_id == candidate_id
+                && order.side == PaperOrderSide::Sell
+                && order.status.is_open()
+        })
     }
 
-    pub fn starting_cash(&self) -> Decimal { self.starting_cash }
-    pub fn cash(&self) -> Decimal { self.cash }
-    pub fn realized_net_pnl(&self) -> Decimal { self.realized_net_pnl }
-    pub fn fees_paid(&self) -> Decimal { self.fees_paid }
-    pub fn positions(&self) -> &[PaperPosition] { &self.positions }
-    pub fn orders(&self) -> &[PaperOrder] { &self.orders }
-    pub fn events(&self) -> &[PaperEvent] { &self.events }
-    pub fn is_paused(&self) -> bool { self.paused }
-    pub fn is_killed(&self) -> bool { self.killed }
-    pub fn day_start_equity(&self) -> Decimal { self.day_start_equity }
-    pub fn utc_day(&self) -> i64 { self.utc_day }
+    pub fn starting_cash(&self) -> Decimal {
+        self.starting_cash
+    }
+    pub fn cash(&self) -> Decimal {
+        self.cash
+    }
+    pub fn realized_net_pnl(&self) -> Decimal {
+        self.realized_net_pnl
+    }
+    pub fn fees_paid(&self) -> Decimal {
+        self.fees_paid
+    }
+    pub fn positions(&self) -> &[PaperPosition] {
+        &self.positions
+    }
+    pub fn orders(&self) -> &[PaperOrder] {
+        &self.orders
+    }
+    pub fn events(&self) -> &[PaperEvent] {
+        &self.events
+    }
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+    pub fn is_killed(&self) -> bool {
+        self.killed
+    }
+    pub fn day_start_equity(&self) -> Decimal {
+        self.day_start_equity
+    }
+    pub fn utc_day(&self) -> i64 {
+        self.utc_day
+    }
 }
 
 fn parse_decimal(value: &str) -> Result<Decimal, LedgerError> {
@@ -1009,30 +1286,44 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::{
-        LedgerError, PaperExitReason, PaperLedger, PaperOrderSide, PaperOrderStatus,
-        PAPER_EVENT_SCHEMA_VERSION,
+        LedgerError, PAPER_EVENT_SCHEMA_VERSION, PaperExitReason, PaperLedger, PaperOrderSide,
+        PaperOrderStatus,
     };
     use crate::PaperRiskAuthorization;
     use std::str::FromStr;
-    use trading_domain::{AuthorizedPaperOrder, CandidateId, CandidateSide, Decimal, InstrumentId,
-        RiskDecision, RiskDecisionKind, StrategyId, TradeCandidate, Venue};
+    use trading_domain::{
+        AuthorizedPaperOrder, CandidateId, CandidateSide, Decimal, InstrumentId, RiskDecision,
+        RiskDecisionKind, StrategyId, TradeCandidate, Venue,
+    };
 
-    fn d(value: &str) -> Decimal { Decimal::from_str(value).expect("decimal") }
+    fn d(value: &str) -> Decimal {
+        Decimal::from_str(value).expect("decimal")
+    }
 
     fn candidate() -> TradeCandidate {
         TradeCandidate {
             candidate_id: CandidateId::new("candidate-1").expect("candidate"),
-            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD").expect("instrument"),
+            instrument: InstrumentId::new(Venue::Kraken, "BTC/USD", "BTC", "USD")
+                .expect("instrument"),
             strategy_id: StrategyId::new("test").expect("strategy"),
-            strategy_version: "1".to_owned(), snapshot_id: "snapshot-1".to_owned(),
-            created_at_ms: 1, expires_at_ms: 10_000, side: CandidateSide::Long,
-            entry: d("100"), stop: d("95"), target: d("110"), thesis: "fixture".to_owned(),
+            strategy_version: "1".to_owned(),
+            snapshot_id: "snapshot-1".to_owned(),
+            created_at_ms: 1,
+            expires_at_ms: 10_000,
+            side: CandidateSide::Long,
+            entry: d("100"),
+            stop: d("95"),
+            target: d("110"),
+            thesis: "fixture".to_owned(),
         }
     }
 
     fn authorized(candidate: &TradeCandidate) -> PaperRiskAuthorization {
-        let decision = RiskDecision { candidate_id: candidate.candidate_id.clone(),
-            kind: RiskDecisionKind::Approved, reasons: Vec::new() };
+        let decision = RiskDecision {
+            candidate_id: candidate.candidate_id.clone(),
+            kind: RiskDecisionKind::Approved,
+            reasons: Vec::new(),
+        };
         PaperRiskAuthorization::new(
             AuthorizedPaperOrder::try_new(candidate, &decision, d("1"), d("100"), "candidate-1")
                 .expect("authorized"),
@@ -1044,8 +1335,12 @@ mod tests {
         let candidate = candidate();
         let auth = authorized(&candidate);
         let mut ledger = PaperLedger::new(d("1000"), 1).expect("ledger");
-        let first = ledger.submit_entry_order(&candidate, &auth, 2).expect("submit");
-        let second = ledger.submit_entry_order(&candidate, &auth, 2).expect("idempotent");
+        let first = ledger
+            .submit_entry_order(&candidate, &auth, 2)
+            .expect("submit");
+        let second = ledger
+            .submit_entry_order(&candidate, &auth, 2)
+            .expect("idempotent");
         assert_eq!(first.order_id, second.order_id);
         assert_eq!(ledger.orders().len(), 1);
     }
@@ -1055,8 +1350,12 @@ mod tests {
         let candidate = candidate();
         let auth = authorized(&candidate);
         let mut ledger = PaperLedger::new(d("1000"), 1).expect("ledger");
-        let order = ledger.submit_entry_order(&candidate, &auth, 2).expect("submit");
-        ledger.record_fill(&order.order_id, d("0.4"), d("99"), d("0.1"), 3, None).expect("fill");
+        let order = ledger
+            .submit_entry_order(&candidate, &auth, 2)
+            .expect("submit");
+        ledger
+            .record_fill(&order.order_id, d("0.4"), d("99"), d("0.1"), 3, None)
+            .expect("fill");
         assert_eq!(ledger.positions()[0].quantity, d("0.4"));
         assert_eq!(ledger.orders()[0].status, PaperOrderStatus::PartiallyFilled);
         let recovered = PaperLedger::restore(ledger.events().to_vec()).expect("restore");
@@ -1070,22 +1369,49 @@ mod tests {
         let candidate = candidate();
         let auth = authorized(&candidate);
         let mut ledger = PaperLedger::new(d("1000"), 1).expect("ledger");
-        let order = ledger.submit_entry_order(&candidate, &auth, 2).expect("submit");
-        ledger.record_fill(&order.order_id, d("1"), d("100"), d("0.1"), 3, None).expect("entry");
-        let exit = ledger.submit_exit_order("candidate-1", d("1"), PaperExitReason::StopLoss,
-            "exit-1".to_owned(), 4, None).expect("exit");
+        let order = ledger
+            .submit_entry_order(&candidate, &auth, 2)
+            .expect("submit");
+        ledger
+            .record_fill(&order.order_id, d("1"), d("100"), d("0.1"), 3, None)
+            .expect("entry");
+        let exit = ledger
+            .submit_exit_order(
+                "candidate-1",
+                d("1"),
+                PaperExitReason::StopLoss,
+                "exit-1".to_owned(),
+                4,
+                None,
+            )
+            .expect("exit");
         assert_eq!(exit.side, PaperOrderSide::Sell);
-        ledger.record_fill(&exit.order_id, d("1"), d("95"), d("0.1"), 5,
-            Some(PaperExitReason::StopLoss)).expect("stop fill");
+        ledger
+            .record_fill(
+                &exit.order_id,
+                d("1"),
+                d("95"),
+                d("0.1"),
+                5,
+                Some(PaperExitReason::StopLoss),
+            )
+            .expect("stop fill");
         assert!(ledger.positions().is_empty());
-        assert!(ledger.realized_net_pnl().checked_cmp(d("-5.2")).is_some_and(|v| v.is_eq()));
+        assert!(
+            ledger
+                .realized_net_pnl()
+                .checked_cmp(d("-5.2"))
+                .is_some_and(|v| v.is_eq())
+        );
     }
 
     #[test]
     fn kill_latches_and_cancels_unfilled_entry_orders() {
         let candidate = candidate();
         let mut ledger = PaperLedger::new(d("1000"), 1).expect("ledger");
-        let order = ledger.submit_entry_order(&candidate, &authorized(&candidate), 2).expect("submit");
+        let order = ledger
+            .submit_entry_order(&candidate, &authorized(&candidate), 2)
+            .expect("submit");
         ledger.kill("risk circuit breaker", 3).expect("kill");
         assert!(ledger.is_killed());
         assert!(ledger.is_paused());
@@ -1106,15 +1432,10 @@ mod tests {
         let candidate = candidate();
         let auth = authorized(&candidate);
         let mut ledger = PaperLedger::new(d("1000"), 1).expect("ledger");
-        let order = ledger.submit_entry_order(&candidate, &auth, 2).expect("submit");
-        let result = ledger.record_fill(
-            &order.order_id,
-            d("1"),
-            d("100.01"),
-            d("0.1"),
-            3,
-            None,
-        );
+        let order = ledger
+            .submit_entry_order(&candidate, &auth, 2)
+            .expect("submit");
+        let result = ledger.record_fill(&order.order_id, d("1"), d("100.01"), d("0.1"), 3, None);
         assert_eq!(result, Err(LedgerError::InvalidFill));
         assert_eq!(ledger.cash(), d("1000"));
         assert!(ledger.positions().is_empty());
@@ -1125,7 +1446,9 @@ mod tests {
         let ledger = PaperLedger::new(d("1000"), 1).expect("ledger");
         let mut events = ledger.events().to_vec();
         events[0].schema_version = PAPER_EVENT_SCHEMA_VERSION + 1;
-        assert!(matches!(PaperLedger::restore(events), Err(LedgerError::InvalidEvent)));
+        assert!(matches!(
+            PaperLedger::restore(events),
+            Err(LedgerError::InvalidEvent)
+        ));
     }
-
 }

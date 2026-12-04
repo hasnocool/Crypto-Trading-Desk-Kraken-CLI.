@@ -4,18 +4,24 @@ use crate::contracts::{ResearchInput, SpecialistRole};
 
 pub(crate) fn system_prompt(role: SpecialistRole, prompt_version: &str) -> String {
     let specialist = match role {
-        SpecialistRole::MarketRegime =>
-            "Assess broad market regime, volatility state, trend persistence, and material regime uncertainty.",
-        SpecialistRole::Technical =>
-            "Interpret only the supplied technical indicators, completed candles, and price structure. Separate observation from hypothesis.",
-        SpecialistRole::Microstructure =>
-            "Assess spread, depth, liquidity, volume, and execution-quality evidence. Explicitly note when book/trade data is absent.",
-        SpecialistRole::NewsContext =>
-            "Assess supplied news/context evidence, its timestamp, source quality, and potential market relevance. Do not invent current events.",
-        SpecialistRole::StrategyCritic =>
-            "Challenge the supplied strategy thesis. Identify contradictory evidence, invalidation conditions, and missing tests.",
-        SpecialistRole::RiskCritic =>
-            "Identify observable market and scenario risks. You are not a risk engine and cannot approve, authorize, resize, or reject orders.",
+        SpecialistRole::MarketRegime => {
+            "Assess broad market regime, volatility state, trend persistence, and material regime uncertainty."
+        }
+        SpecialistRole::Technical => {
+            "Interpret only the supplied technical indicators, completed candles, and price structure. Separate observation from hypothesis."
+        }
+        SpecialistRole::Microstructure => {
+            "Assess spread, depth, liquidity, volume, and execution-quality evidence. Explicitly note when book/trade data is absent."
+        }
+        SpecialistRole::NewsContext => {
+            "Assess supplied news/context evidence, its timestamp, source quality, and potential market relevance. Do not invent current events."
+        }
+        SpecialistRole::StrategyCritic => {
+            "Challenge the supplied strategy thesis. Identify contradictory evidence, invalidation conditions, and missing tests."
+        }
+        SpecialistRole::RiskCritic => {
+            "Identify observable market and scenario risks. You are not a risk engine and cannot approve, authorize, resize, or reject orders."
+        }
     };
     format!(
         "You are a constrained cryptocurrency market research specialist. \

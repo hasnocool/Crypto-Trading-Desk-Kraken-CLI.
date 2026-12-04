@@ -18,7 +18,9 @@ pub enum JournalError {
 }
 
 impl From<LedgerError> for JournalError {
-    fn from(value: LedgerError) -> Self { Self::Ledger(value) }
+    fn from(value: LedgerError) -> Self {
+        Self::Ledger(value)
+    }
 }
 
 impl std::fmt::Display for JournalError {
@@ -39,10 +41,15 @@ pub struct PaperJournalStore {
 
 impl PaperJournalStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), gate: Arc::new(Mutex::new(())) }
+        Self {
+            path: path.into(),
+            gate: Arc::new(Mutex::new(())),
+        }
     }
 
-    pub fn path(&self) -> &Path { &self.path }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 
     pub async fn load(&self) -> Result<Option<PaperLedger>, JournalError> {
         let _guard = self.gate.lock().await;
@@ -53,7 +60,10 @@ impl PaperJournalStore {
         };
         let mut bytes = Vec::with_capacity(64 * 1024);
         let mut bounded = file.take(u64::try_from(MAX_JOURNAL_BYTES).unwrap_or(67_108_864) + 1);
-        bounded.read_to_end(&mut bytes).await.map_err(|error| JournalError::Io(error.to_string()))?;
+        bounded
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|error| JournalError::Io(error.to_string()))?;
         if bytes.len() > MAX_JOURNAL_BYTES {
             return Err(JournalError::TooLarge);
         }
@@ -66,7 +76,8 @@ impl PaperJournalStore {
             if line.trim().is_empty() {
                 continue;
             }
-            let event = serde_json::from_str::<PaperEvent>(line).map_err(|_| JournalError::InvalidRecord)?;
+            let event = serde_json::from_str::<PaperEvent>(line)
+                .map_err(|_| JournalError::InvalidRecord)?;
             events.push(event);
         }
         Ok(Some(PaperLedger::restore(events)?))
@@ -76,28 +87,48 @@ impl PaperJournalStore {
         let _guard = self.gate.lock().await;
         let mut bytes = Vec::with_capacity(ledger.events().len().saturating_mul(256));
         for event in ledger.events() {
-            serde_json::to_writer(&mut bytes, event).map_err(|_: JsonError| JournalError::InvalidRecord)?;
+            serde_json::to_writer(&mut bytes, event)
+                .map_err(|_: JsonError| JournalError::InvalidRecord)?;
             bytes.push(b'\n');
             if bytes.len() > MAX_JOURNAL_BYTES {
                 return Err(JournalError::TooLarge);
             }
         }
-        let parent = self.path.parent().filter(|path| !path.as_os_str().is_empty());
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty());
         if let Some(parent) = parent {
-            tokio::fs::create_dir_all(parent).await
+            tokio::fs::create_dir_all(parent)
+                .await
                 .map_err(|error| JournalError::Io(error.to_string()))?;
         }
-        let file_name = self.path.file_name().ok_or(JournalError::InvalidRecord)?
-            .to_string_lossy().into_owned();
+        let file_name = self
+            .path
+            .file_name()
+            .ok_or(JournalError::InvalidRecord)?
+            .to_string_lossy()
+            .into_owned();
         let temp_path = self.path.with_file_name(format!("{file_name}.tmp"));
         let mut file = tokio::fs::OpenOptions::new()
-            .create(true).truncate(true).write(true).open(&temp_path).await
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&temp_path)
+            .await
             .map_err(|error| JournalError::Io(error.to_string()))?;
-        file.write_all(&bytes).await.map_err(|error| JournalError::Io(error.to_string()))?;
-        file.flush().await.map_err(|error| JournalError::Io(error.to_string()))?;
-        file.sync_all().await.map_err(|error| JournalError::Io(error.to_string()))?;
+        file.write_all(&bytes)
+            .await
+            .map_err(|error| JournalError::Io(error.to_string()))?;
+        file.flush()
+            .await
+            .map_err(|error| JournalError::Io(error.to_string()))?;
+        file.sync_all()
+            .await
+            .map_err(|error| JournalError::Io(error.to_string()))?;
         drop(file);
-        tokio::fs::rename(&temp_path, &self.path).await
+        tokio::fs::rename(&temp_path, &self.path)
+            .await
             .map_err(|error| JournalError::Io(error.to_string()))?;
         Ok(())
     }

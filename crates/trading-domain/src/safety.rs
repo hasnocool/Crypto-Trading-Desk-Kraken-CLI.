@@ -199,7 +199,10 @@ mod tests {
             max_single_asset_notional_bps: 2_000,
             max_positions: 3,
         };
-        assert_eq!(limits.validate(), Err(RiskLimitsError::TradeRiskExceedsOpenRisk));
+        assert_eq!(
+            limits.validate(),
+            Err(RiskLimitsError::TradeRiskExceedsOpenRisk)
+        );
     }
 
     #[test]
