@@ -211,7 +211,7 @@ Dashboard sections:
 9. **Audit log:** append-only sequence of market snapshots, proposals, approvals/rejections, simulated orders, fills, exits, and system actions.
 10. **Settings:** watchlist, timeframe, paper capital, risk limits, data providers, model routing, budget limits, and retention.
 
-The dashboard must label every metric as historical, simulated, paper, or live-read-only. Never present paper P&L as money earned.
+The dashboard must label every metric as historical, simulated, paper, or live. A live view is available only in a separately approved real-money trading mode. Never present paper P&L as money earned.
 
 ## 6. Market-data and Kraken integration
 
