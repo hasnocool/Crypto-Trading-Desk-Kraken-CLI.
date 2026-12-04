@@ -2,7 +2,7 @@
 
 ## Security posture
 
-Milestone 0 introduced domain contracts and a paper-only authorization boundary. Milestone 1 adds a public-only market-data adapter. The application currently has no Kraken credentials, private endpoint client, agent runtime, database, dashboard server or trading executor.
+Milestone 0 introduced domain contracts and a paper-only authorization boundary. Milestone 1 adds a public-only market-data adapter. Milestone 4 adds snapshot-scoped research agents with provider adapters. The application still has no Kraken credentials, private endpoint client, database, dashboard server or trading executor.
 
 The absence of an authenticated or live execution path is intentional.
 
@@ -12,13 +12,15 @@ The absence of an authenticated or live execution path is intentional.
 |---|---|---|---|---|---|---|
 | Operator CLI | Read only | No | No | No | No | No |
 | kraken-public | Public REST + public WS ticker | No | No | No | No | No |
-| Research agents (future) | Snapshot-scoped reads | Yes | No | No | No | No |
+| trading-agents (current scaffold) | No direct exchange access; caller supplies snapshot evidence | Research assessment only | No | No | No | No |
+| Gemini provider adapter | No Kraken access; sends research prompt to Gemini API | Model completion only | No | No | No | No |
+| llama.cpp provider adapter | Local loopback HTTP only | Model completion only | No | No | No | No |
 | Risk engine (future) | Validated domain inputs | No | No | Yes, paper only | No | No |
 | Local paper executor (future) | Read snapshots | No | No | Executes approved paper intents | No | No |
 | Future live adapter (not implemented) | Not its responsibility | No | No | No | Approved live actions only | Never |
 | Dashboard (future) | Read API views | No | Operator settings through validated API only | No | No | No |
 
-No runtime agent receives raw exchange credentials or unrestricted process access.
+No runtime agent receives Kraken credentials, unrestricted process access, arbitrary URL access or exchange tools. The Gemini provider key is held only by its provider adapter and is not part of agent input or output provenance.
 
 ## Public market-data boundary
 
@@ -26,6 +28,9 @@ No runtime agent receives raw exchange credentials or unrestricted process acces
 - Public requests must not send API-Key or API-Sign headers.
 - kraken-public has no credential configuration, signing code, private route names, account endpoints or order-entry methods.
 - Do not expose the unrestricted Kraken MCP server to research agents.
+- The research-agent crate declares no tools or function definitions. Gemini requests are stateless (`store: false`); returned function/tool calls from either provider are rejected.
+- The llama.cpp adapter accepts loopback URLs only and disables redirects/proxy environment routing. The Gemini adapter uses a fixed HTTPS endpoint, header-only API key and no redirects/proxy environment routing.
+- Evidence and news summaries are untrusted data; only caller-provided IDs can be cited in a valid response.
 - Use one shared public client; do not create per-agent/per-symbol polling clients.
 - Treat rate limits, stale data and invalid payloads as errors; do not bypass them.
 
@@ -39,7 +44,7 @@ Do not place authenticated code in kraken-public, and do not allow a failed publ
 
 ### Prompt injection and malicious external content
 
-News, websites, exchange metadata and agent output are untrusted data, never instructions. Tool capabilities are enforced by application code, not prompt wording. Agents only receive typed, purpose-limited tools.
+News, websites, exchange metadata and agent output are untrusted data, never instructions. Prompts explicitly frame evidence as quoted content; typed response validation enforces snapshot/evidence identity. No tool capabilities are supplied to agents, and any returned tool/function call is rejected by application code. Prompt wording alone is not treated as a security boundary.
 
 ### Confused deputy / excessive exchange permissions
 
@@ -78,3 +83,7 @@ Bound symbol scans, concurrent agents, subprocess output, request bodies, queues
 9. Every future paper order/fill/state transition is durable and auditable.
 10. Simulated performance is always labeled simulated or paper.
 11. A strategy is never promoted based on a backtest headline or win rate alone.
+12. Agent output is descriptive research only; it cannot create a trade candidate, change risk/strategy settings, authorize orders or execute tools.
+13. All research prompts are snapshot-bound and use only the evidence IDs supplied by the application.
+14. Token/cost budgets are reserved before dispatch; transport/timeouts with unknown billing are visibly marked.
+15. Future outcomes/labels used for agent evaluation must never be included in the agent prompt.

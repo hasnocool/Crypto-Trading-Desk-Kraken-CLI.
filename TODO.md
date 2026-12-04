@@ -4,8 +4,8 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 3 — Historical backtesting and replay
-- Status: Milestone 1 and Milestone 2 remain unverified; Milestone 3 implementation scaffold committed to feat/milestone-3-backtesting-replay (Draft PR #4)
+- Current milestone: 4 — Specialist AI research team
+- Status: Milestones 1–3 remain unverified; Milestone 4 implementation scaffold committed to feat/milestone-4-specialist-research-agents (Draft PR #5 pending)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
 - Validation status: not run; this environment has no cargo, rustc or rustfmt
@@ -114,12 +114,33 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Milestone 4 — Specialist AI research team
 
-- [ ] Define provider-neutral model interface and per-provider adapters.
-- [ ] Implement typed specialist-agent contracts and JSON schema validation.
-- [ ] Add bounded parallel orchestration, timeouts, cancellation and budgets.
-- [ ] Store provider, model, prompt version, snapshot, tool use, latency and cost provenance.
-- [ ] Ensure missing, invalid or dissenting agent output cannot be interpreted as approval.
-- [ ] Add evaluation against frozen historical snapshots.
+### Implemented scaffold on feat/milestone-4-specialist-research-agents; verification pending
+
+- [x] Add a provider-neutral async ModelProvider interface.
+- [x] Add Gemini Interactions API provider with header-only key handling, JSON-schema output and no tools.
+- [x] Add local llama.cpp OpenAI-compatible provider restricted to loopback hosts.
+- [x] Add six specialist roles: market regime, technical, microstructure, news context, strategy critic and risk critic.
+- [x] Add strict typed JSON output contract; reject extra fields, invalid confidence/horizon, wrong role/snapshot and unknown evidence IDs.
+- [x] Treat every evidence summary as untrusted quoted data and limit agent inputs to caller-supplied evidence.
+- [x] Add bounded asynchronous parallel orchestration, per-call/session timeouts and cancellation by dropping unfinished futures.
+- [x] Preflight request count, estimated input bytes/tokens, output reservations and worst-case cost.
+- [x] Record provider, requested/reported model, prompt version, snapshot, reference time, latency, usage, estimated cost and tool-use status.
+- [x] Record failed attempts with unknown provider billing separately; incomplete/over-budget runs have insufficient-evidence stance.
+- [x] Add frozen chronological research sets with SHA-256 manifests and forward-return labels isolated from prompts.
+- [x] Add per-role accuracy, coverage, confidence gap and confusion matrix evaluation.
+- [x] Document provider setup, security boundaries, limitations and ADR-0005.
+
+### Remaining before Milestone 4 can be marked complete
+
+- [ ] Run cargo fmt, cargo check, cargo test and Clippy on a Rust-enabled host; fix all failures.
+- [ ] Refresh and commit Cargo.lock after dependency resolution.
+- [ ] Add fake HTTP contract tests for Gemini Interactions and llama.cpp payloads, status handling, response limits, redirects and no-proxy policy.
+- [ ] Add timeout/cancellation, tool-call, over-token-limit, unknown-cost and budget-boundary tests.
+- [ ] Verify selected provider account pricing, model support, retention/zero-data-retention settings and structured-output behavior.
+- [ ] Add adversarial prompt-injection fixtures and validate all roles against untrusted evidence.
+- [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.
+- [ ] Review provider-reported model identity limitations; a Gemini model alias is not necessarily the resolved backend revision.
+- [ ] Keep agent tools, storage, UI, strategy mutation, risk approval and all order execution out of scope.
 
 ## Milestone 5 — Local paper portfolio and risk engine
 

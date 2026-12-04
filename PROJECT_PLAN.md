@@ -2,9 +2,9 @@
 
 **Repository:** `hasnocool/Crypto-Trading-Desk-Kraken-CLI.`  
 **Plan date:** 2026-12-04  
-**Implementation branch:** `feat/milestone-2-deterministic-analytics`  
-**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2) · [Milestone 2 Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3)  
-**Status:** Milestone 1 public adapter scaffold and Milestone 2 analytics/strategy scaffold committed on stacked branches; Rust checks, lockfile generation and live Kraken verification pending  
+**Implementation branch:** `feat/milestone-4-specialist-research-agents`  
+**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2) · [Milestone 2 Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3) · [Milestone 3 Draft PR #4](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/4)  
+**Status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds committed on stacked branches; Rust checks, lockfile generation, live Kraken verification and provider contract tests pending  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
 > This document defines the proposed product, architecture, safety model, delivery milestones, and evidence required before any strategy can be considered for further testing. It does not claim that AI can predict markets or produce profits. The system must earn trust through reproducible results after trading costs and risk controls.
@@ -760,18 +760,25 @@ Exit criteria:
 
 ### Milestone 4 — Specialist agent research team
 
+Implementation status: provider-neutral specialist research scaffold committed on `feat/milestone-4-specialist-research-agents`; Rust and provider-contract verification remain pending.
+
 Deliverables:
-- Model-provider interface and provider routing.
-- Specialist prompts/contracts for market, technical, microstructure, news/context, strategy, risk, portfolio, and learning roles.
-- Bounded parallel orchestration, strict JSON schema validation, provenance, cost budgets, and timeout handling.
-- Human-readable agent reports and disagreement visualization.
-- Agent evaluation harness over frozen snapshots.
+- Typed provider-neutral async interface with Gemini Interactions and loopback-only llama.cpp adapters.
+- Snapshot-scoped specialist contracts for market regime, technical, microstructure, supplied news/context, strategy criticism and risk criticism.
+- Strict response schema validation and evidence-reference allow-listing.
+- Bounded parallel orchestration, per-call/session deadlines, cancellation, token/cost reservations and unknown-cost accounting.
+- Provider, requested/reported model, prompt version, snapshot, latency, usage, cost and tool-use provenance.
+- Frozen chronological research-set evaluation with future labels isolated from prompts; accuracy, coverage, confidence-gap and confusion-matrix reports.
+- Provider and security documentation plus ADR-0005.
 
 Exit criteria:
-- Invalid or missing agent output cannot create an executable candidate.
-- Agents cannot call live order or withdrawal tools.
-- Reports are reproducible against stored inputs and prompt/model versions.
-- Provider failure degrades to incomplete research, not an unsafe approval.
+- Invalid, missing, mismatched, over-budget or timed-out output degrades to incomplete/insufficient evidence, never an approval.
+- Tool/function calls are disabled and rejected; agents have no shell, filesystem, exchange, account or order capability.
+- Reports are reproducible against frozen input/evidence, dataset hashes and prompt/model versions.
+- Unknown provider billing is reported separately; provider costs are reserved before dispatch.
+- Rust formatting, compilation, unit/integration tests and Clippy pass; Cargo.lock is regenerated.
+- Frozen evaluation labels are independently sourced and temporally valid; performance is evaluated on chronological out-of-sample data.
+- Specialist output remains research-only and cannot mutate strategy/risk settings or create executable candidates.
 
 ### Milestone 5 — Local paper portfolio and risk engine
 
