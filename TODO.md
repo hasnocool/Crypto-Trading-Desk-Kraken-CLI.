@@ -5,8 +5,8 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 4 — Specialist AI research team
-- Status: Milestones 1–3 remain unverified; Milestone 4 implementation scaffold committed to feat/milestone-4-specialist-research-agents (Draft PR #5 open)
-- Runtime trading capability: none
+- Status: Milestones 1–5 implementation scaffolds committed on stacked branches (Draft PRs #2–#6 open); all remain unverified pending Rust-enabled checks and evidence gates
+- Runtime trading capability: local paper simulation only; no live execution
 - Authentication: no API key or private route is used for market data
 - Validation status: not run; this environment has no cargo, rustc or rustfmt
 - Lockfile status: Cargo.lock must be regenerated on a Rust-enabled host after resolving new workspace dependencies
@@ -141,14 +141,6 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [ ] Freeze independently sourced historical snapshot/evidence cases with correct forward-label timestamps/horizons; evaluate chronological out-of-sample accuracy, coverage and calibration.
 - [ ] Review provider-reported model identity limitations; a Gemini model alias is not necessarily the resolved backend revision.
 - [ ] Keep agent tools, storage, UI, strategy mutation, risk approval and all order execution out of scope.
-
-## Milestone 5 — Local paper portfolio and risk engine
-
-- [ ] Implement deterministic risk checks and explicit rejection reasons.
-- [ ] Implement local paper portfolio ledger and idempotent order lifecycle.
-- [ ] Add fee, spread, slippage, fill, partial-fill, stop and target simulation.
-- [ ] Add risk property tests, duplicate-order tests, restart/recovery tests and audit events.
-- [ ] Add portfolio, risk, pause and kill dashboard views.
 
 ## Milestone 6 — Kraken paper-workspace integration
 

@@ -2,7 +2,7 @@
 
 A local-first, Rust-based cryptocurrency research and paper-trading workstation built around Kraken's public market-data API and a coordinated team of specialist AI research agents.
 
-**Project status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds are on stacked feature branches. Rust compilation, tests, lockfile generation, live Kraken verification and provider contract tests remain pending.
+**Project status:** Milestones 1–5 implementation scaffolds are committed on stacked feature branches (Draft PRs #2–#6). Rust compilation, tests, lockfile regeneration, live Kraken verification, provider contract tests and paper-engine failure-mode tests remain pending.
 
 ## Start here
 
@@ -58,6 +58,7 @@ Authenticated Kraken routes are not used for research, public market data, backt
 - trading-strategy — deterministic research-only baseline strategies.
 - trading-backtest — frozen datasets and historical replay.
 - trading-agents — provider-neutral specialist research and frozen evaluation.
+- trading-paper — deterministic risk gate, local paper ledger, simulated fills and async JSONL recovery journal.
 - desk-cli — local operator commands.
 
 ## Milestone 3 — historical backtesting and replay
@@ -74,7 +75,7 @@ The new local-only command is:
 desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps> [position-notional] [starting-cash] [report-path]
 ```
 
-M1, M2, M3 and M4 remain unverified until Rust checks and evidence gates are run. Durable agent storage, agent UI/report visualization, database, dashboard, paper executor and live trading have not been implemented.
+M1–M5 remain unverified until Rust checks and evidence gates are run. Durable agent storage, agent UI/report visualization, database and dashboard have not been implemented. Local paper execution is simulated only; live trading is not implemented.
 
 ## Milestone 4 — specialist research agents
 
@@ -110,3 +111,11 @@ Upstream contracts can change. Verify Kraken's current endpoint docs and limits 
 ## Local paper trading
 
 The `trading-paper` crate provides deterministic risk checks, a local-only Spot paper ledger, simulated fills and a bounded asynchronous JSONL journal. It has no Kraken private API or live-order capability. See [docs/PAPER_TRADING.md](docs/PAPER_TRADING.md).
+
+## Milestone 5 — local paper portfolio and deterministic risk
+
+Implementation branch: `feat/milestone-5-paper-portfolio-risk` · [Draft PR #6](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/6).
+
+The `trading-paper` crate adds exact-decimal risk sizing, an authorization capability created only by its deterministic risk engine, long-only simulated Spot orders, partial fills, stop/target exits, a schema-versioned event ledger, and an async JSONL journal. The CLI supports paper journal init/status/pause/resume/kill. Candidate submission and market-tick processing are exposed as Rust APIs; dashboard/API work remains deferred. See [docs/PAPER_TRADING.md](docs/PAPER_TRADING.md).
+
+No Rust build, test or Clippy success is claimed. Cargo.lock must be regenerated on a Rust-enabled host before verification.

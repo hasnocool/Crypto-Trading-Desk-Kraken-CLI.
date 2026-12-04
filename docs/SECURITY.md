@@ -15,12 +15,12 @@ The absence of an authenticated or live execution path is intentional.
 | trading-agents (current scaffold) | No direct exchange access; caller supplies snapshot evidence | Research assessment only | No | No | No | No |
 | Gemini provider adapter | No Kraken access; sends research prompt to Gemini API | Model completion only | No | No | No | No |
 | llama.cpp provider adapter | Local loopback HTTP only | Model completion only | No | No | No | No |
-| Risk engine (future) | Validated domain inputs | No | No | Yes, paper only | No | No |
-| Local paper executor (future) | Read snapshots | No | No | Executes approved paper intents | No | No |
+| trading-paper risk engine | Validated snapshot and portfolio state | No | No | Creates crate-private paper authorization only | No | No |
+| trading-paper ledger/executor | Caller-supplied snapshots and simulated liquidity | No | No | Executes only risk-authorized paper intents | No | No |
 | Future live adapter (not implemented) | Not its responsibility | No | No | No | Approved live actions only | Never |
 | Dashboard (future) | Read API views | No | Operator settings through validated API only | No | No | No |
 
-No runtime agent receives Kraken credentials, unrestricted process access, arbitrary URL access or exchange tools. The Gemini provider key is held only by its provider adapter and is not part of agent input or output provenance.
+The local paper journal is a bounded JSONL event log with process-local writer coordination; independent processes are not coordinated and the log is not tamper-evident. The paper session fails closed after a persistence error. No runtime agent receives Kraken credentials, unrestricted process access, arbitrary URL access or exchange tools. The Gemini provider key is held only by its provider adapter and is not part of agent input or output provenance.
 
 ## Public market-data boundary
 

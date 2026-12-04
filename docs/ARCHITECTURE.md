@@ -13,6 +13,7 @@ Milestone 0 established the domain-first workspace and paper-only safety contrac
 - trading-strategy: deterministic baseline rules and snapshot-linked research candidates; no order authorization or execution.
 - trading-backtest: strict local OHLCV ingestion, canonical dataset manifests, replay, simulated fills and research reports; no exchange connectivity or order API.
 - trading-agents: typed specialist research contracts, Gemini/loopback llama.cpp adapters, bounded async coordination and frozen evaluation; no tools, exchange access or execution authority.
+- trading-paper: deterministic Decimal risk sizing, crate-private paper authorization, local long-only Spot order/fill lifecycle, event-sourced ledger and bounded async JSONL persistence; no Kraken connectivity or live execution.
 
 The kraken-public crate has no credential type, signing function, private route, account method or order method.
 
