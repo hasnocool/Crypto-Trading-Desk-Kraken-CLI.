@@ -32,7 +32,10 @@ impl Decimal {
     }
 
     pub const fn zero() -> Self {
-        Self { coefficient: 0, scale: 0 }
+        Self {
+            coefficient: 0,
+            scale: 0,
+        }
     }
 
     pub const fn coefficient(self) -> i128 {
@@ -98,7 +101,7 @@ impl FromStr for Decimal {
         // JSON floating-point tokens may be serialized in exponent notation.
         // Parse the exponent as an integer and adjust coefficient/scale directly;
         // never convert through f32/f64.
-        let (mantissa, exponent) = match text.find(|character| matches!(character, 'e' | 'E')) {
+        let (mantissa, exponent) = match text.find(['e', 'E']) {
             Some(index) => {
                 let exponent = text[index + 1..]
                     .parse::<i64>()
@@ -123,8 +126,8 @@ impl FromStr for Decimal {
             return Err(DecimalError::InvalidSyntax);
         }
 
-        let fractional_len = i64::try_from(fractional.len())
-            .map_err(|_| DecimalError::ScaleOutOfRange)?;
+        let fractional_len =
+            i64::try_from(fractional.len()).map_err(|_| DecimalError::ScaleOutOfRange)?;
         let mut scale = fractional_len
             .checked_sub(exponent)
             .ok_or(DecimalError::ScaleOutOfRange)?;
@@ -140,7 +143,9 @@ impl FromStr for Decimal {
         if scale < 0 {
             let power = u32::try_from(-scale).map_err(|_| DecimalError::Overflow)?;
             let factor = Self::power_of_ten(power).ok_or(DecimalError::Overflow)?;
-            coefficient = coefficient.checked_mul(factor).ok_or(DecimalError::Overflow)?;
+            coefficient = coefficient
+                .checked_mul(factor)
+                .ok_or(DecimalError::Overflow)?;
             scale = 0;
         }
 
@@ -192,22 +197,46 @@ mod tests {
 
     #[test]
     fn parses_and_formats_exact_decimal_strings() {
-        assert_eq!(Decimal::from_str("123.4500").expect("valid"), Decimal::from_str("123.45").expect("valid"));
-        assert_eq!(Decimal::from_str("-0.007").expect("valid").to_string(), "-0.007");
-        assert_eq!(Decimal::from_str("0.00000000").expect("valid").to_string(), "0");
+        assert_eq!(
+            Decimal::from_str("123.4500").expect("valid"),
+            Decimal::from_str("123.45").expect("valid")
+        );
+        assert_eq!(
+            Decimal::from_str("-0.007").expect("valid").to_string(),
+            "-0.007"
+        );
+        assert_eq!(
+            Decimal::from_str("0.00000000").expect("valid").to_string(),
+            "0"
+        );
     }
 
     #[test]
     fn parses_json_exponent_notation_without_float_conversion() {
-        assert_eq!(Decimal::from_str("1e-8").expect("valid").to_string(), "0.00000001");
-        assert_eq!(Decimal::from_str("1.25E+2").expect("valid").to_string(), "125");
-        assert_eq!(Decimal::from_str("1.2300e-3").expect("valid").to_string(), "0.00123");
-        assert_eq!(Decimal::from_str("-2.5e1").expect("valid").to_string(), "-25");
+        assert_eq!(
+            Decimal::from_str("1e-8").expect("valid").to_string(),
+            "0.00000001"
+        );
+        assert_eq!(
+            Decimal::from_str("1.25E+2").expect("valid").to_string(),
+            "125"
+        );
+        assert_eq!(
+            Decimal::from_str("1.2300e-3").expect("valid").to_string(),
+            "0.00123"
+        );
+        assert_eq!(
+            Decimal::from_str("-2.5e1").expect("valid").to_string(),
+            "-25"
+        );
     }
 
     #[test]
     fn rejects_invalid_exponents_and_characters() {
-        assert_eq!(Decimal::from_str("1e-19"), Err(DecimalError::ScaleOutOfRange));
+        assert_eq!(
+            Decimal::from_str("1e-19"),
+            Err(DecimalError::ScaleOutOfRange)
+        );
         assert_eq!(Decimal::from_str("1.2e+"), Err(DecimalError::InvalidSyntax));
         assert_eq!(Decimal::from_str("1.2.3"), Err(DecimalError::InvalidSyntax));
         assert_eq!(Decimal::from_str("abc"), Err(DecimalError::InvalidSyntax));
@@ -215,7 +244,10 @@ mod tests {
 
     #[test]
     fn rejects_scale_above_supported_precision() {
-        assert_eq!(Decimal::from_str("0.0000000000000000001"), Err(DecimalError::ScaleOutOfRange));
+        assert_eq!(
+            Decimal::from_str("0.0000000000000000001"),
+            Err(DecimalError::ScaleOutOfRange)
+        );
     }
 
     #[test]
@@ -229,6 +261,9 @@ mod tests {
     fn adds_values_without_binary_float_rounding() {
         let left = Decimal::new(123, 2).expect("valid scale");
         let right = Decimal::new(7, 2).expect("valid scale");
-        assert_eq!(left.checked_add(right).expect("no overflow").to_string(), "1.3");
+        assert_eq!(
+            left.checked_add(right).expect("no overflow").to_string(),
+            "1.3"
+        );
     }
 }
