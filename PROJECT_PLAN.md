@@ -2,9 +2,9 @@
 
 **Repository:** `hasnocool/Crypto-Trading-Desk-Kraken-CLI.`  
 **Plan date:** 2026-12-04  
-**Implementation branch:** `feat/milestone-0-foundation`  
-**Review:** [Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1)  
-**Status:** Milestone 0 foundation, contracts, ADRs, and compatibility policy complete; local Rust verification passed on the branch (see TODO.md for the exact environment and results)  
+**Implementation branch:** `feat/milestone-1-kraken-public-data`  
+**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2)  
+**Status:** Milestone 0 scaffold established; Milestone 1 public-market-data scaffold committed; Rust, lockfile and live endpoint verification pending
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
 > This document defines the proposed product, architecture, safety model, delivery milestones, and evidence required before any strategy can be considered for further testing. It does not claim that AI can predict markets or produce profits. The system must earn trust through reproducible results after trading costs and risk controls.
@@ -16,7 +16,7 @@
 Build a local-first cryptocurrency research and paper-trading desk that combines:
 
 - A Rust application core for market data, portfolio state, strategy calculations, risk controls, paper execution, backtesting, persistence, and audit history.
-- The official [Kraken CLI](https://github.com/krakenfx/kraken-cli) as a versioned exchange integration for public market data and an optional Kraken paper-trading workspace.
+- Kraken public Spot REST and public WebSocket APIs for all research and market-data access; no API key or account authentication is needed for these routes. The official Kraken CLI may be used later as an optional paper-workspace integration, not as the public-data authority.
 - A coordinated team of specialist AI research agents inspired by the phased workflow in [Crypto Trading Desk](https://github.com/hugoguerrap/crypto-claude-desk), but implemented behind this project's own typed contracts and orchestration.
 - A local browser dashboard for market monitoring, ranked trade candidates, simulated positions, strategy experiments, agent reports, and risk visibility.
 - A measurable learning loop that compares forecasts with subsequent market outcomes and records what worked, what failed, and under which conditions.
@@ -62,7 +62,6 @@ The system succeeds when it produces reproducible, well-calibrated research and 
 | `backtest` | Replay historical or recorded data | None | Simulated historical orders only |
 | `paper` | Trade a virtual portfolio against current market data | None for local paper mode; no live-trading key | Simulated orders, fills, exits |
 | `kraken-paper` | Optional integration test against a named Kraken paper workspace | None for paper commands | Explicit paper commands only |
-| `live-read-only` | Future optional balance/order visibility | Restricted read-only key | Read-only; no order creation |
 | `live-trading` | **Not implemented in the initial project** | Would require a separately approved key and release | Disabled by default; separate design approval required |
 
 The application must start in `research` or `paper` mode. It must fail closed if mode configuration is missing, invalid, or contradictory.
@@ -167,7 +166,7 @@ The application must start in `research` or `paper` mode. It must fail closed if
 │ Parallel research            │ migrations · snapshots      │
 ├──────────────────────────────┴────────────────────────────┤
 │                       Adapters                            │
-│ Kraken CLI JSON · Kraken paper workspace · LLM providers   │
+│ Kraken Public REST/WS · Future Live Adapter · LLM providers│
 │ News providers · Historical data · Clock · Notifications   │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -180,7 +179,8 @@ These are logical crate boundaries, not a requirement to create every crate on d
 |---|---|
 | `trading-domain` | Decimal types, identifiers, market models, portfolio entities, order and event types |
 | `market-data` | Snapshot normalization, freshness, symbol metadata, candle and order-book interfaces |
-| `kraken-adapter` | Safe async process adapter for the official Kraken CLI; typed command allow-list and JSON/error parsing |
+| `kraken-public` | Unauthenticated async Kraken Spot REST and public WebSocket market-data client |
+| `kraken-live` (future, not implemented) | Separate authenticated live account/order adapter; only for separately approved real-money trading |
 | `analytics` | Deterministic indicators, features, market regimes, correlation and liquidity calculations |
 | `strategy` | Versioned rule-based strategies and structured trade proposals |
 | `risk-engine` | Position sizing, exposure checks, circuit breakers, order validation and rejection reasons |
@@ -211,67 +211,60 @@ Dashboard sections:
 9. **Audit log:** append-only sequence of market snapshots, proposals, approvals/rejections, simulated orders, fills, exits, and system actions.
 10. **Settings:** watchlist, timeframe, paper capital, risk limits, data providers, model routing, budget limits, and retention.
 
-The dashboard must label every metric as historical, simulated, paper, or live-read-only. Never present paper P&L as money earned.
+The dashboard must label every metric as historical, simulated, paper, or live. A live view is available only in a separately approved real-money trading mode. Never present paper P&L as money earned.
 
-## 6. Market-data and Kraken CLI integration
+## 6. Market-data and Kraken integration
 
-### Upstream integration
+All research, scanning, charts, backtesting inputs and local paper trading use Kraken's public, unauthenticated Spot market-data APIs directly. No account or API key is required.
 
-Use the official [Kraken CLI](https://github.com/krakenfx/kraken-cli) rather than reimplementing Kraken authentication, market-data endpoints, or paper-workspace behavior. The CLI currently documents JSON output, a built-in MCP server, local paper workspaces, recorded sessions, replay/research workflows, and both read-only and trading command groups. Confirm the exact command contract against the installed CLI version during implementation.
+Public REST base: https://api.kraken.com/0/public/
 
-Primary references:
+Public WebSocket v2: wss://ws.kraken.com/v2
 
-- [Kraken CLI README](https://github.com/krakenfx/kraken-cli)
-- [Kraken CLI agent integration guide](https://github.com/krakenfx/kraken-cli/blob/main/AGENTS.md)
-- [Kraken CLI disclaimer](https://github.com/krakenfx/kraken-cli/blob/main/DISCLAIMER.md)
-- [Kraken CLI security policy](https://github.com/krakenfx/kraken-cli/blob/main/SECURITY.md)
+The separate private REST and authenticated WebSocket routes are not used by the market-data adapter.
 
-### Adapter requirements
+### Public REST surface
 
-- Invoke the executable with `tokio::process::Command`; never invoke a shell to construct commands.
-- Use the CLI's structured JSON output mode and parse into versioned Rust response types.
-- Check process exit status and the CLI's stable error category; never infer retryability from a human-readable message.
-- Apply command timeouts, cancellation, bounded concurrency, output-size limits, and retry/backoff only for documented retryable failures.
-- Treat timeouts after order-like operations as ambiguous until state is reconciled; do not blindly retry.
-- Pin or constrain supported CLI versions, detect version drift, and run adapter contract tests before upgrade.
-- Keep stdout for machine-readable payloads and stderr for diagnostics; redact secrets and sensitive account data.
-- Do not pass credentials in command-line arguments.
-- Use an explicit child-process environment allow-list. Do not inherit arbitrary secrets from the parent process.
-- Never parse human-facing tables when JSON output is available.
+| Operation | Endpoint | Data |
+|---|---|---|
+| Pair catalogue | GET /AssetPairs | REST/WS pair names, base/quote, precision, status and venue constraints |
+| Ticker | GET /Ticker | Bid, ask, last, volume, high/low and open |
+| OHLC | GET /OHLC | Candlestick intervals and pagination cursor |
+| Order book | GET /Depth | Public bid/ask levels |
 
-### Tool permission boundary
+The Rust crate kraken-public implements these calls with async reqwest, exact decimal decoding, a shared per-client request limiter, request timeout, bounded response size and typed API/rate-limit errors. It has no credential type, signing code, private/account endpoint or order-entry method.
 
-The official CLI warns that normal live-order commands can execute real transactions without an interactive confirmation prompt. Its MCP server can expose a broad tool surface. Therefore:
+### Pair names and catalogue
 
-- Do not expose the unrestricted Kraken MCP server to research agents.
-- Do not make generic `order`, `withdraw`, `funding`, `earn`, or account-mutating operations available in the initial application.
-- The market-data adapter exposes only public, read-only operations.
-- The paper adapter exposes only explicit paper-workspace commands and verifies the workspace is in paper mode before every execution session.
-- A missing workspace, invalid mode, CLI mismatch, or uncertain command result stops execution.
-- Agents never receive API keys, API secrets, OAuth tokens, or unrestricted process access.
+Kraken REST aliases and WebSocket symbols differ. Use AssetPairs for REST pair_key, altname and the documented WebSocket symbol alias in wsname. Kraken's public WebSocket v2 instrument channel provides current active/tradeable pair reference data and the exact supported v2 symbols. The public adapter reads the instrument channel to enumerate and validate v2 symbols. The CLI accepts BTC/USD and maps it to the legacy REST XBTUSD alias.
 
-### Initial command surface
+### Public REST rate limits
 
-The exact flags must be verified against the pinned CLI release. Expected categories:
+Kraken documents public REST limits as IP-based, with Trades and OHLC additionally pair-scoped. Its support guidance says one request per second or less should remain within normal limits. The client defaults to 1.1 seconds between REST requests and holds the shared permit through request initiation to prevent delayed-task bursts. The application must share one client instance across tasks and use WebSocket for ongoing updates rather than creating a REST polling loop for every market.
 
-- Public reads: ticker, OHLC, order book, pair/asset metadata, public WebSocket streams.
-- Paper administration: create or inspect a named paper workspace.
-- Paper execution: explicit paper buy/sell and paper position/history/status operations.
-- Research support: market-data recording and replay/session commands where the adapter contract is stable.
+Treat HTTP 429 and Kraken rate-limit error payloads as typed errors. Apply bounded backoff at the application scheduler; never retry rapidly.
 
-The app must not silently fall back from a failed paper command to a live command.
+### OHLC history limitation
 
-### Market-data normalization
+The public OHLC endpoint returns at most 720 candles, and its final row is the current, not-yet-finalized interval. The parser marks that final row so backtesting can exclude it. Longer history should use Kraken's downloadable OHLCVT files or build candles from public Trades data; those ingestion paths are future work.
 
-Normalize every source into a common schema containing:
+### Public WebSocket v2 ticker
 
-- Venue, venue symbol, canonical symbol, base/quote asset, and asset class.
-- Event timestamp, receive timestamp, and source timestamp where available.
-- Bid, ask, last, volume, OHLCV, and order-book depth as appropriate.
-- Source command/version, snapshot ID, sequence number if available, and quality flags.
-- Freshness/staleness state, missing-field state, and validation outcome.
+The public WebSocket stream subscribes to ticker snapshots and best-bid/offer updates using the v2 ticker channel. The connection is unauthenticated. The typed stream limits one subscription to 50 symbols; the application layer owns reconnect, resubscribe, cancellation and freshness handling.
 
-Use decimal arithmetic for prices, quantities, fee calculations, and monetary values. Floating-point math may be used for selected statistical calculations only where its precision and conversion boundaries are explicit.
+On disconnect, reconnect with bounded exponential backoff and jitter, resubscribe and require a new snapshot before treating local stream state as complete. Heartbeats and subscription acknowledgements are not ticker updates. A quiet symbol is not automatically a disconnected feed.
+
+### Authenticated routes are only for future live trading
+
+Do not use authenticated routes for research, market data, charts, backtests or either local/Kraken paper trading. If a real-money live-trading milestone is approved later, it may introduce a separate kraken-live crate for only the private account/order operations needed to execute real orders. That crate must have least-privilege credentials, no withdrawal permission, operator approval, deterministic risk authorization, per-order limits, audit and reconciliation.
+
+The public market-data client remains public and keyless even when a live adapter exists. There must be no fallback from a failed public data request to a private endpoint.
+
+### Normalized market data
+
+Normalize market observations into typed domain snapshots containing venue, canonical instrument, source pair, observed/received timestamps, bid/ask/last/volume, snapshot ID and quality flags. REST ticker lacks an independent event timestamp, so its local receive time must not be misrepresented as an exchange event time. Validate freshness in the application service before strategy use.
+
+Use decimal arithmetic for financial values. Market observations are not guarantees of executable prices; spread, fees, slippage and market impact are later strategy/execution concerns.
 
 ## 7. Specialist AI research team
 
@@ -705,17 +698,22 @@ Exit criteria:
 
 ### Milestone 1 — Read-only Kraken market data
 
+Status: public REST/WebSocket adapter and CLI scaffold committed on feat/milestone-1-kraken-public-data; Cargo.lock resolution, Rust checks and live REST/WebSocket verification remain outstanding.
+
 Deliverables:
-- Safe async Kraken CLI adapter with JSON parsing and command allow-list.
-- Pair metadata, ticker, OHLC, order-book and WebSocket/stream support as justified.
-- Snapshot normalization, freshness validation, reconnect handling, and health status.
-- CLI `doctor`, `mode`, and `scan` basics.
-- Dashboard shell with market explorer and data-health indicators.
+- Public-only async Kraken Spot REST client for AssetPairs, Ticker, OHLC and Depth.
+- Public WebSocket v2 instrument catalogue and ticker snapshot/update stream with bounded subscriptions, retaining every symbol update in each message.
+- Exact decimal parsing, shared REST pacing, bounded request timeout/response size and typed errors.
+- CLI commands for v2 instrument catalogue, REST pair catalogue, ticker, OHLC and depth.
+- Documentation and tests proving public market data does not add API-Key/API-Sign headers.
 
 Exit criteria:
-- Tests use recorded fixtures and a fake CLI executable.
-- Invalid JSON, non-zero exits, timeouts, rate limits, and stale data fail safely.
-- No account credentials are requested or needed.
+- Rust formatting, compilation, tests and Clippy pass.
+- Public REST payloads are checked against live Kraken responses.
+- Public WebSocket subscription, snapshots, updates, heartbeat handling and reconnect/resubscribe are verified.
+- Application-level freshness validation rejects stale data.
+- Research, backtesting and paper modes run without an account/API key.
+- No private/account/order endpoint exists in kraken-public.
 
 ### Milestone 2 — Deterministic analytics and strategy baselines
 
@@ -915,10 +913,11 @@ The project is not considered usable merely because the dashboard renders or age
 
 ## 22. Upstream references and implementation notes
 
-- [Kraken CLI repository](https://github.com/krakenfx/kraken-cli) — official command-line integration, structured output, paper workspaces, MCP, and research/replay capabilities.
-- [Kraken CLI agent integration guide](https://github.com/krakenfx/kraken-cli/blob/main/AGENTS.md) — command invocation, JSON contracts, permissions, error handling, and paper examples.
-- [Kraken CLI disclaimer](https://github.com/krakenfx/kraken-cli/blob/main/DISCLAIMER.md) — live financial transaction and API-key risks.
-- [Kraken CLI security policy](https://github.com/krakenfx/kraken-cli/blob/main/SECURITY.md) — credential and vulnerability handling.
-- [Crypto Trading Desk](https://github.com/hugoguerrap/crypto-claude-desk) — reference for specialist agents, phased analysis, paper portfolio, prediction evaluation, and local dashboard patterns.
+- [Kraken public REST examples](https://support.kraken.com/articles/360000919986-public-endpoint-examples-you-can-try-them-directly-in-a-web-browser-) — public market data without an API key.
+- [Kraken API rate limits](https://support.kraken.com/ca/articles/206548367-what-are-the-api-rate-limits-) — public/private rate-limit guidance.
+- [Kraken WebSocket API FAQ](https://support.kraken.com/articles/360022326871-kraken-websocket-api-frequently-asked-questions) — public and private WebSocket endpoints, heartbeats and authentication.
+- [Kraken downloadable OHLCVT data](https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-volume-trades-data) — longer historical market data.
+- [Official Kraken CLI](https://github.com/krakenfx/kraken-cli) — optional future paper-workspace integration.
+- [Crypto Trading Desk](https://github.com/hugoguerrap/crypto-claude-desk) — multi-agent workflow and dashboard design reference.
 
-Upstream projects evolve independently. Re-check their current README, agent guide, CLI command schemas, release notes, and licenses before implementation or dependency upgrades. Do not assume a command, field, tool count, feature, or model name is permanent.
+Upstream interfaces evolve independently. Re-check the API docs, rate limits, release notes and licenses before changing integrations or adding dependencies.

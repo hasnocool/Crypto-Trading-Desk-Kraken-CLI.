@@ -1,21 +1,30 @@
 # Architecture baseline
 
-## Scope
+## Current scope
 
-Milestone 0 creates the workspace and domain contracts only. There is no exchange adapter, agent runtime, database, HTTP server, dashboard, strategy engine, or order executor yet.
+Milestone 0 established the domain-first workspace and paper-only safety contracts. Milestone 1 adds a read-only Kraken public market-data crate and CLI commands. No private account adapter, live execution implementation, agent runtime, database, HTTP server or dashboard exists yet.
 
-The product architecture and delivery scope remain defined in PROJECT_PLAN.md. This file records the current dependency direction and rules for the next milestones.
+## Workspace responsibilities
+
+- trading-domain: stable, validated domain types; exact decimal values; no external I/O.
+- kraken-public: unauthenticated Kraken Spot REST and public WebSocket v2 market data.
+- desk-cli: operator-facing commands and health/mode presentation.
+
+The kraken-public crate has no credential type, signing function, private route, account method or order method.
 
 ## Dependency direction
 
-The first workspace contains:
+External adapters depend inward on domain contracts. The domain crate must not depend on HTTP clients, database clients, LLM SDKs, OS process APIs, exchange SDKs or dashboard code.
 
-- trading-domain: stable domain vocabulary and validated data contracts.
-- desk-cli: operator-facing entry point, currently limited to help, version, mode, and doctor.
+## Public data flow
 
-Future adapters and application services must depend inward on domain contracts. The domain crate must not depend on HTTP clients, database clients, LLM SDKs, operating-system process APIs, exchange SDKs, or dashboard code.
+1. Kraken REST public catalogue/ticker/OHLC/depth responses are decoded by kraken-public.
+2. Kraken decimal strings and WebSocket JSON numeric tokens are converted to trading-domain Decimal.
+3. The adapter returns typed market models with local receive timestamps.
+4. Ticker can be converted to MarketSnapshot using a caller-supplied canonical InstrumentId and snapshot ID.
+5. The future application service validates freshness, source provenance, pair identity and quality before strategy use.
 
-## Domain contracts introduced
+## Authentication boundary
 
 - Decimal: exact base-10 coefficient/scale value; no f32/f64 financial state.
 - InstrumentId: Kraken spot instrument identity.
@@ -27,32 +36,25 @@ Future adapters and application services must depend inward on domain contracts.
 - RiskLimits: basis-point limits validated for basic consistency.
 - PaperFill: simulated fill tied to one authorized paper order; fails closed on quantity overrun, non-positive values, negative fee, or invalid timestamp.
 - AuditEvent: append-only audit record with actor, category, summary, and correlation ID; validation fails closed.
+All market research uses public Kraken endpoints. Authenticated private routes are not used for scanning, charts, market data, backtesting or local paper trading.
 
-These are foundational contracts, not a complete trading model. Add fields only when a real consumer and invariant are known. Keep external JSON/API DTOs separate from domain types.
+A future live-execution adapter must be separate from kraken-public. It requires a separately approved design, minimum permissions, no withdrawal capability, deterministic risk authorization, per-order limits, audit and reconciliation. The public client never falls back to private routes.
 
-## Planned service boundaries
+## Rate limits and concurrency
 
-When a milestone requires them, introduce services for market data, analytics, strategies, risk, local paper execution, backtesting, agent orchestration, learning, storage, and the local API. Do not add placeholder crates ahead of their first tested use.
+One shared KrakenPublicClient per process shares one async rate limiter across its clones. The default REST spacing is 1.1 seconds. Do not create a client per symbol or agent. Use public WebSocket subscriptions for ongoing updates rather than REST polling storms.
 
-## Concurrency and I/O
+All runtime network, database and subprocess I/O must be async and non-blocking. Use explicit timeouts, cancellation, bounded queues, bounded task sets and backpressure. CPU-heavy backtests and batch analytics must run on a bounded worker pool.
 
-All runtime network, database, and subprocess I/O must be async and non-blocking. Use explicit timeouts, cancellation, bounded queues, bounded task sets, and backpressure. CPU-heavy backtests and batch analytics must run on a bounded worker pool rather than blocking async executor threads.
+## WebSocket lifecycle
 
-Per-portfolio and per-order state transitions must be serialized or transactionally guarded. Independent market symbols and research tasks may run concurrently within explicit resource budgets.
-
-## Market facts and model outputs
-
-Market data is authoritative only when timestamped, source-tagged, validated, and fresh for the intended timeframe. LLM statements are untrusted analysis, not market facts.
-
-An agent report must identify the snapshot IDs it consumed. A trade candidate must identify the immutable snapshot, strategy ID/version, timeframe/horizon, expiry, entry, invalidation, stop, target, cost assumptions, evidence, and counter-evidence.
-
-Risk authorization is deterministic and separate from agent consensus. Agent approval never substitutes for risk authorization.
+The ticker stream uses the unauthenticated public v2 endpoint. The application layer owns reconnect, resubscription and cancellation. After reconnect, it must obtain a fresh snapshot before treating reconstructed state as complete. A quiet pair is not necessarily a disconnected feed.
 
 ## Execution path
 
-The initial path is research candidate -> deterministic risk review -> paper-only authorization contract -> future paper executor.
+The initial path is research candidate -> deterministic risk review -> paper-only authorization contract -> future local paper executor. Milestone 1 does not implement an order executor or live trading.
 
-The initial code does not contain an executor. No code in this milestone can send exchange orders.
+## Persistence and frontend
 
 A future Kraken adapter must use a narrow command allow-list and explicitly named paper workspace. It must never silently switch to a live command or infer paper mode from a missing/invalid setting.
 
@@ -77,3 +79,4 @@ Boundary and policy decisions live in `docs/DECISIONS/`:
 - ADR-0007: Provider-neutral model adapter abstraction.
 
 Upstream version support is governed by `docs/COMPATIBILITY.md`.
+The planned first persistence layer is SQLite with WAL and migrations; it has not been introduced. The dashboard is not part of Milestone 1. The planned dashboard is a local React/TypeScript client of a Rust API bound to loopback by default.

@@ -1,49 +1,64 @@
 # Kraken AI Trading Desk
 
-A local-first, Rust-based cryptocurrency research and paper-trading workstation built around the official Kraken CLI and a coordinated team of specialist AI research agents.
+A local-first, Rust-based cryptocurrency research and paper-trading workstation built around Kraken's public market-data API and a coordinated team of specialist AI research agents.
 
-**Project status:** Milestone 0 foundation scaffold on branch feat/milestone-0-foundation. Runtime trading features have not been implemented.
+**Project status:** Milestone 1 public market-data implementation scaffold is on branch feat/milestone-1-kraken-public-data. Rust and live-network verification remain pending.
 
 ## Start here
 
-- [Detailed project plan](PROJECT_PLAN.md) — product scope, architecture, agents, Kraken integration, risk model, backtesting, security, roadmap, and acceptance gates.
-- [Architecture baseline](docs/ARCHITECTURE.md) — current crate responsibilities and dependency direction.
-- [Security boundaries](docs/SECURITY.md) — capability matrix and mandatory safety invariants.
-- [Implementation TODO](TODO.md) — milestone queue and current validation status.
-- [Agent instructions](AGENTS.md) — rules for contributors and coding agents.
+- Project scope and roadmap: PROJECT_PLAN.md
+- Architecture baseline: docs/ARCHITECTURE.md
+- Security boundaries: docs/SECURITY.md
+- Kraken public API integration: docs/KRAKEN_PUBLIC_API.md
+- Milestone queue: TODO.md
+- Coding-agent instructions: AGENTS.md
 
-## Foundation workspace
+## Public market data — no API key
 
-- trading-domain — decimal-safe primitives and typed research/risk/paper-order contracts.
-- desk-cli — initial local operator commands: help, version, mode, doctor.
+The kraken-public crate calls only Kraken public Spot REST endpoints under /0/public and the public WebSocket v2 ticker feed. It has no credential types, API signing, account routes, private WebSocket subscriptions, or order-entry methods.
 
-No exchange, model, database, API, dashboard, or execution adapter is present in this milestone.
+Current CLI commands:
 
-## Safety-first defaults
+- desk market instruments
+- desk market pairs
+- desk market ticker XBTUSD
+- desk market ohlc XBTUSD 60
+- desk market depth XBTUSD 10
 
-- Research-only startup mode.
-- Kraken spot-market scope.
-- No live order placement, withdrawals, leverage, or derivatives.
-- AI agents are not execution authorities.
-- Deterministic Rust code owns risk decisions and paper-order authorization.
-- Future Kraken integration must use a narrow command allow-list and explicitly verified paper workspaces.
-- Local-only dashboard/API binding is the default.
+The REST client uses a shared 1.1-second request cadence per client, a 12-second timeout, an 8 MiB response limit, typed rate-limit errors, and exact decimal parsing. Clone one shared client across app tasks so those tasks share the same limiter; do not create one client per symbol or agent.
+
+The public v2 instrument channel supplies the authoritative supported-pair list. The CLI command desk market instruments reads this list without authentication.
+
+The WebSocket ticker stream uses Kraken's public v2 endpoint and needs no API key. It preserves Kraken's RFC3339 source timestamp, applies a 12-second connection timeout, and sends the documented application-level WebSocket v2 JSON ping every 45 seconds as a proactive connection-health check. The application layer owns reconnect/resubscribe with bounded backoff and must wait for a fresh snapshot after reconnect.
+
+## Authenticated routes
+
+Authenticated Kraken routes are not used for research, public market data, backtesting, or local paper trading. A future real-money execution feature must be separate, explicitly reviewed, and limited to the private account/order actions actually required. The public market-data crate remains unauthenticated in every operating mode.
+
+## Workspace
+
+- trading-domain — exact decimal primitives and typed domain contracts.
+- kraken-public — unauthenticated Kraken Spot REST and public WebSocket market data.
+- desk-cli — local operator commands.
+
+No strategy engine, agent runtime, database, dashboard, or trading executor has been implemented yet.
 
 ## Local development
 
-Install current stable Rust with rustup. The repository toolchain file requests rustfmt and Clippy.
+Install the stable Rust toolchain requested by rust-toolchain.toml, then run:
 
 - cargo fmt --all -- --check
 - cargo clippy --workspace --all-targets -- -D warnings
 - cargo test --workspace
 - scripts/ci.sh
 
-Optional just recipes are listed with just --list.
+The Cargo.lock needs to be refreshed by Cargo after dependency resolution. Do not claim checks passed until run on a Rust-enabled machine.
 
-## Design references
+## References
 
-- [Official Kraken CLI](https://github.com/krakenfx/kraken-cli)
-- [Kraken CLI agent integration guide](https://github.com/krakenfx/kraken-cli/blob/main/AGENTS.md)
-- [Crypto Trading Desk multi-agent reference](https://github.com/hugoguerrap/crypto-claude-desk)
+- Kraken public REST examples: https://support.kraken.com/articles/360000919986-public-endpoint-examples-you-can-try-them-directly-in-a-web-browser-
+- Kraken API rate limits: https://support.kraken.com/ca/articles/206548367-what-are-the-api-rate-limits-
+- Kraken WebSocket API FAQ: https://support.kraken.com/articles/360022326871-kraken-websocket-api-frequently-asked-questions
+- Kraken downloadable OHLCVT history: https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-volume-trades-data
 
-Upstream interfaces can change. Verify current command contracts, release notes, and security guidance before implementing an adapter.
+Upstream contracts can change. Verify Kraken's current endpoint docs and limits before changing this adapter.
