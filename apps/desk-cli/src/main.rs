@@ -595,7 +595,9 @@ fn print_help() {
     println!("  desk paper resume <journal-path>");
     println!("  desk paper kill <journal-path> <reason>");
     println!("All market commands use the unauthenticated public Kraken Spot API.");
-    println!("Paper portfolio commands use simulated funds and an append-only local journal.");
+    println!(
+        "Paper portfolio commands use simulated funds and an append-only event journal (rewritten atomically on save)."
+    );
     println!("No authenticated route or live trading command exists in this build.");
     println!(
         "Analyze uses public ticker + completed OHLC candles and emits research-only candidates."

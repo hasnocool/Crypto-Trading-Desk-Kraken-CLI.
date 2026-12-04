@@ -1,6 +1,6 @@
 use trading_domain::{
-    AuthorizedPaperOrder, CandidateId, DataQuality, Decimal, ExecutionMode, MarketSnapshot,
-    OrderSide, RiskDecision, RiskDecisionKind, RiskLimits, TradeCandidate,
+    AuthorizedPaperOrder, DataQuality, Decimal, MarketSnapshot, RiskDecision, RiskDecisionKind,
+    RiskLimits, TradeCandidate,
 };
 
 use crate::PaperLedger;
@@ -482,7 +482,7 @@ fn bps_of(value: Decimal, bps: u32) -> Option<Decimal> {
     div_floor_to_scale(scaled, dec(BPS, 0), SCALE)
 }
 
-fn bps_ceil_of(value: Decimal, bps: u32) -> Option<Decimal> {
+fn bps_ceil_of(value: Decimal, bps: u16) -> Option<Decimal> {
     let scaled = mul(value, dec(i128::from(bps), 0))?;
     let floor = div_floor_to_scale(scaled, dec(BPS, 0), SCALE)?;
     let represented = mul(floor, dec(BPS, 0))?;
@@ -674,8 +674,10 @@ mod tests {
     #[test]
     fn wide_spread_is_a_specific_risk_rejection() {
         let ledger = PaperLedger::new(d("10000"), 2_100).expect("ledger");
-        let mut config = PaperConfig::default();
-        config.max_spread_bps = 10;
+        let config = PaperConfig {
+            max_spread_bps: 10,
+            ..PaperConfig::default()
+        };
         let engine = RiskEngine::new(config).expect("engine");
         let result = engine.review(&candidate(), &snapshot(), &ledger, 2_100);
         assert!(result.rejections.contains(&RiskRejection::SpreadTooWide));

@@ -1,10 +1,8 @@
-use trading_domain::{
-    DataQuality, Decimal, MarketSnapshot, RiskDecision, RiskDecisionKind, TradeCandidate,
-};
+use trading_domain::{DataQuality, Decimal, MarketSnapshot, TradeCandidate};
 
 use crate::{
     LedgerError, PaperConfig, PaperExitReason, PaperFill, PaperLedger, PaperOrder, PaperOrderSide,
-    PaperOrderStatus, PaperOrderType, RiskAssessment, RiskEngine,
+    PaperOrderType, RiskAssessment, RiskEngine,
 };
 
 const SCALE: u32 = 12;
@@ -15,6 +13,7 @@ pub enum PaperError {
     InvalidConfiguration,
     InvalidMarketSnapshot,
     StaleMarketSnapshot,
+    SpreadTooWide,
     InvalidLiquidity,
     ArithmeticOverflow,
     Ledger(LedgerError),
@@ -72,6 +71,14 @@ impl PaperBroker {
     pub fn ledger(&self) -> &PaperLedger {
         &self.ledger
     }
+    /// Escape hatch for operator-side replay and recovery tooling.
+    ///
+    /// This cannot bypass entry approval: constructing a
+    /// `PaperRiskAuthorization` is crate-private, so only `RiskEngine::review`
+    /// can produce one. It does let a caller record marks or fills directly,
+    /// so application code must route order lifecycle changes through
+    /// `submit_candidate` / `process_market` / `close_position` and reserve
+    /// this for recovery paths that rebuild state from the journal.
     pub fn ledger_mut(&mut self) -> &mut PaperLedger {
         &mut self.ledger
     }
@@ -87,18 +94,27 @@ impl PaperBroker {
         // Refresh this instrument's mark before equity/risk calculations and
         // before capturing a new UTC-day baseline. Invalid/stale input is not
         // allowed to alter portfolio marks; RiskEngine will reject it below.
-        if validate_market(snapshot, Decimal::zero(), now_ms, self.config).is_ok() {
-            if let (Some(bid), Some(ask)) = (snapshot.bid, snapshot.ask) {
-                let mark = midpoint(bid, ask).ok_or(PaperError::ArithmeticOverflow)?;
-                self.ledger
-                    .mark_market(snapshot.instrument.symbol(), mark, now_ms)?;
-            }
+        let marks = if validate_market(snapshot, Decimal::zero(), now_ms, self.config).is_ok() {
+            (snapshot.bid, snapshot.ask)
+        } else {
+            (None, None)
+        };
+        if let (Some(bid), Some(ask)) = marks {
+            let mark = midpoint(bid, ask).ok_or(PaperError::ArithmeticOverflow)?;
+            self.ledger
+                .mark_market(snapshot.instrument.symbol(), mark, now_ms)?;
         }
         self.ledger.roll_utc_day(now_ms)?;
         if let Some(existing) = self
             .ledger
             .order_by_idempotency_key(candidate.candidate_id.as_str())
         {
+            // A retry after the original order reached a terminal state is a
+            // conflict, not an idempotent success: never hand back a dead
+            // order that a caller could mistake for a live submission.
+            if !existing.status.is_open() {
+                return Err(PaperError::Ledger(LedgerError::IdempotencyConflict));
+            }
             if existing.candidate_id != candidate.candidate_id.as_str()
                 || existing.snapshot_id != candidate.snapshot_id
                 || existing.instrument != candidate.instrument
@@ -172,15 +188,17 @@ impl PaperBroker {
             .orders()
             .iter()
             .filter(|order| {
-                order.side == PaperOrderSide::Buy
-                    && order.status.is_open()
-                    && order.expires_at_ms.is_some_and(|expiry| now_ms >= expiry)
+                order.status.is_open() && order.expires_at_ms.is_some_and(|expiry| now_ms >= expiry)
             })
-            .map(|order| order.order_id.clone())
+            .map(|order| (order.order_id.clone(), order.side))
             .collect::<Vec<_>>();
-        for order_id in expired {
-            self.ledger
-                .cancel_order(&order_id, "candidate expired before fill", now_ms)?;
+        for (order_id, side) in expired {
+            let reason = if side == PaperOrderSide::Buy {
+                "candidate expired before fill"
+            } else {
+                "exit order expired with its candidate"
+            };
+            self.ledger.cancel_order(&order_id, reason, now_ms)?;
             cancelled_expired_orders.push(order_id);
         }
 
@@ -242,14 +260,26 @@ impl PaperBroker {
                 } else {
                     None
                 };
-                let order = self.ledger.submit_exit_order(
-                    &position.candidate_id,
-                    position.quantity,
+                // A resting exit inherits the candidate expiry so it can
+                // never block later exits for that candidate indefinitely.
+                let candidate_expiry = self
+                    .ledger
+                    .orders()
+                    .iter()
+                    .find(|order| {
+                        order.candidate_id == position.candidate_id
+                            && order.side == PaperOrderSide::Buy
+                    })
+                    .and_then(|order| order.expires_at_ms);
+                let order = self.ledger.submit_exit_order(crate::ExitOrderRequest {
+                    candidate_id: position.candidate_id.clone(),
+                    quantity: position.quantity,
                     reason,
-                    key,
+                    idempotency_key: key,
                     now_ms,
                     take_profit_limit,
-                )?;
+                    expires_at_ms: candidate_expiry,
+                })?;
                 triggered_exits.push(order.order_id);
             }
         }
@@ -284,8 +314,10 @@ impl PaperBroker {
             }
 
             let side = order.side;
-            let price = if side == PaperOrderSide::Sell && order.order_type == PaperOrderType::Limit
-            {
+            // Every sell fills on the bid side, tick-rounded down. A stop
+            // triggers when the bid reaches the stop, so a sell can never
+            // fill at a price better than its own trigger.
+            let price = if side == PaperOrderSide::Sell {
                 round_down_to_tick(bid, self.config.execution.tick_size)
                     .ok_or(PaperError::ArithmeticOverflow)?
             } else {
@@ -338,14 +370,11 @@ impl PaperBroker {
             if !quantity.is_positive() {
                 continue;
             }
+            // The minimum-notional constraint is enforced once at order
+            // sizing and risk approval (see RiskEngine::review). Individual
+            // fills of an already-approved order are not re-gated, so partial
+            // fills below the minimum are recorded like any other fill.
             let notional = mul(quantity, price).ok_or(PaperError::ArithmeticOverflow)?;
-            if side == PaperOrderSide::Buy
-                && notional
-                    .checked_cmp(self.config.minimum_notional)
-                    .is_none_or(|value| value.is_lt())
-            {
-                continue;
-            }
             let fee = bps_amount(notional, u32::from(self.config.execution.fee_bps))
                 .ok_or(PaperError::ArithmeticOverflow)?;
             let fill = self.ledger.record_fill(
@@ -390,14 +419,15 @@ impl PaperBroker {
         if self.ledger.has_open_exit_order(candidate_id) {
             return Err(PaperError::Ledger(LedgerError::InvalidOrder));
         }
-        Ok(self.ledger.submit_exit_order(
-            candidate_id,
+        Ok(self.ledger.submit_exit_order(crate::ExitOrderRequest {
+            candidate_id: candidate_id.to_owned(),
             quantity,
-            PaperExitReason::Manual,
-            key,
+            reason: PaperExitReason::Manual,
+            idempotency_key: key,
             now_ms,
-            None,
-        )?)
+            take_profit_limit: None,
+            expires_at_ms: None,
+        })?)
     }
 
     pub fn pause(&mut self, reason: &str, now_ms: i64) -> Result<(), PaperError> {
@@ -436,6 +466,21 @@ fn validate_market(
         || now_ms.saturating_sub(snapshot.observed_at_ms) > config.max_snapshot_age_ms
     {
         return Err(PaperError::StaleMarketSnapshot);
+    }
+    // Enforce the same spread ceiling as the risk engine so a wide book can
+    // never mark or fill a position.
+    if let (Some(bid), Some(ask)) = (snapshot.bid, snapshot.ask) {
+        let mid = midpoint(bid, ask).ok_or(PaperError::ArithmeticOverflow)?;
+        let spread = ask.checked_sub(bid).ok_or(PaperError::ArithmeticOverflow)?;
+        let spread_bps = mul(spread, dec(BPS, 0))
+            .and_then(|value| value.checked_div_to_scale(mid, SCALE))
+            .ok_or(PaperError::ArithmeticOverflow)?;
+        if spread_bps
+            .checked_cmp(dec(i128::from(config.max_spread_bps), 0))
+            .is_none_or(|value| value.is_ge())
+        {
+            return Err(PaperError::SpreadTooWide);
+        }
     }
     Ok(())
 }
@@ -629,6 +674,65 @@ mod tests {
     }
 
     #[test]
+    fn resting_exit_order_expires_with_its_candidate() {
+        let ledger = crate::PaperLedger::new(d("10000"), 2_100).expect("ledger");
+        let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
+        // A short expiry so the resting exit cannot outlive the candidate.
+        let mut short_candidate = candidate();
+        short_candidate.expires_at_ms = 2_200;
+        let entry = snapshot("snapshot-1", 2_100, "99.8", "100.0");
+        broker
+            .submit_candidate(&short_candidate, &entry, 2_100)
+            .expect("submit");
+        let fill_tick = snapshot("snapshot-2", 2_150, "99.7", "99.9");
+        broker
+            .process_market(&fill_tick, d("1"), 2_150)
+            .expect("entry fill");
+        // A tick past the candidate expiry with no stop/target touch: the
+        // resting exit must be cancelled, not left open forever.
+        let later = snapshot("snapshot-3", 2_300, "99.8", "100.0");
+        let result = broker.process_market(&later, d("1"), 2_300).expect("tick");
+        assert!(
+            !result
+                .fills
+                .iter()
+                .any(|fill| fill.side == crate::PaperOrderSide::Sell)
+        );
+        assert!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .filter(|order| order.side == crate::PaperOrderSide::Sell)
+                .all(|order| !order.status.is_open())
+        );
+    }
+
+    #[test]
+    fn wide_spread_market_is_rejected_before_any_fill() {
+        let ledger = crate::PaperLedger::new(d("10000"), 2_100).expect("ledger");
+        let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
+        let candidate = candidate();
+        let entry = snapshot("snapshot-1", 2_100, "99.8", "100.0");
+        broker
+            .submit_candidate(&candidate, &entry, 2_100)
+            .expect("submit");
+        // A 2000 bps spread must fail closed like the risk engine's gate.
+        let wide = snapshot("snapshot-2", 2_200, "80.0", "100.0");
+        let result = broker.process_market(&wide, d("1"), 2_200);
+        assert_eq!(result.err(), Some(crate::PaperError::SpreadTooWide));
+        assert!(broker.ledger().positions().is_empty());
+        // No order may have advanced past Open on a rejected tick.
+        assert!(
+            broker
+                .ledger()
+                .orders()
+                .iter()
+                .all(|order| order.status == PaperOrderStatus::Open)
+        );
+    }
+
+    #[test]
     fn stop_loss_triggers_an_independent_paper_exit() {
         let ledger = crate::PaperLedger::new(d("10000"), 2_100).expect("ledger");
         let mut broker = PaperBroker::new(PaperConfig::default(), ledger).expect("broker");
@@ -650,13 +754,23 @@ mod tests {
         assert_eq!(result.fills.len(), 1);
         assert_eq!(result.fills[0].exit_reason, Some(PaperExitReason::StopLoss));
         assert!(broker.ledger().positions().is_empty());
+        // The entry order partially filled on the first tick. Its unfilled
+        // remainder is cancelled when the next tick gaps below the candidate
+        // stop, and the protective stop exit of the filled quantity is the
+        // order that reaches Filled status.
+        let entry_order = broker
+            .ledger()
+            .orders()
+            .iter()
+            .find(|value| value.order_id == order.order_id)
+            .expect("entry order");
+        assert_eq!(entry_order.status, PaperOrderStatus::Cancelled);
         assert!(
             broker
                 .ledger()
                 .orders()
                 .iter()
-                .any(|value| value.order_id == order.order_id
-                    && value.status == PaperOrderStatus::Filled)
+                .any(|value| value.status == PaperOrderStatus::Filled)
         );
     }
 

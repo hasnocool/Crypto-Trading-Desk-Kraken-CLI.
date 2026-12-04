@@ -216,6 +216,19 @@ pub struct PaperLedger {
     utc_day: i64,
 }
 
+/// Bundled exit-order inputs for [`PaperLedger::submit_exit_order`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExitOrderRequest {
+    pub candidate_id: String,
+    pub quantity: Decimal,
+    pub reason: PaperExitReason,
+    pub idempotency_key: String,
+    pub now_ms: i64,
+    pub take_profit_limit: Option<Decimal>,
+    /// Candidate expiry inherited by a resting exit; None means no expiry.
+    pub expires_at_ms: Option<i64>,
+}
+
 impl PaperLedger {
     pub fn new(starting_cash: Decimal, started_at_ms: i64) -> Result<Self, LedgerError> {
         if !starting_cash.is_positive() {
@@ -797,19 +810,24 @@ impl PaperLedger {
 
     pub fn submit_exit_order(
         &mut self,
-        candidate_id: &str,
-        quantity: Decimal,
-        reason: PaperExitReason,
-        idempotency_key: String,
-        now_ms: i64,
-        take_profit_limit: Option<Decimal>,
+        request: ExitOrderRequest,
     ) -> Result<PaperOrder, LedgerError> {
+        let ExitOrderRequest {
+            candidate_id,
+            quantity,
+            reason,
+            idempotency_key,
+            now_ms,
+            take_profit_limit,
+            expires_at_ms,
+        } = request;
         if let Some(existing) = self.order_by_idempotency_key(&idempotency_key) {
             if existing.candidate_id == candidate_id
                 && existing.side == PaperOrderSide::Sell
                 && existing.requested_quantity == quantity
                 && existing.exit_reason == Some(reason)
                 && existing.limit_price == take_profit_limit
+                && existing.expires_at_ms == expires_at_ms
             {
                 return Ok(existing.clone());
             }
@@ -850,7 +868,7 @@ impl PaperLedger {
                 limit_price: take_profit_limit.map(|value| value.to_string()),
                 stop_price: Some(position.stop_price.to_string()),
                 target_price: Some(position.target_price.to_string()),
-                expires_at_ms: None,
+                expires_at_ms,
                 exit_reason: Some(reason),
             },
             now_ms,
@@ -1014,12 +1032,16 @@ impl PaperLedger {
         {
             return Ok(());
         }
+        // Deduplicate only when EVERY position on the symbol already carries
+        // this mark, so a newly opened second position can never keep a stale
+        // mark for a tick.
         let current = self
             .positions
             .iter()
-            .find(|position| position.instrument.symbol() == symbol)
-            .map(|position| position.mark_price);
-        if current == Some(price) {
+            .filter(|position| position.instrument.symbol() == symbol)
+            .map(|position| position.mark_price)
+            .collect::<Vec<_>>();
+        if current.iter().all(|mark| *mark == price) {
             return Ok(());
         }
         self.record(
@@ -1376,14 +1398,15 @@ mod tests {
             .record_fill(&order.order_id, d("1"), d("100"), d("0.1"), 3, None)
             .expect("entry");
         let exit = ledger
-            .submit_exit_order(
-                "candidate-1",
-                d("1"),
-                PaperExitReason::StopLoss,
-                "exit-1".to_owned(),
-                4,
-                None,
-            )
+            .submit_exit_order(crate::ExitOrderRequest {
+                candidate_id: "candidate-1".to_owned(),
+                quantity: d("1"),
+                reason: PaperExitReason::StopLoss,
+                idempotency_key: "exit-1".to_owned(),
+                now_ms: 4,
+                take_profit_limit: None,
+                expires_at_ms: None,
+            })
             .expect("exit");
         assert_eq!(exit.side, PaperOrderSide::Sell);
         ledger

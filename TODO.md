@@ -4,12 +4,13 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 4 — Specialist AI research team
-- Status: Milestones 1–5 implementation scaffolds committed on stacked branches (Draft PRs #2–#6 open); all remain unverified pending Rust-enabled checks and evidence gates
+- Current milestone: 5 — Local paper portfolio and deterministic risk engine
+- Status: Milestones 1–4 verified locally on their branches; Milestone 5 repaired and verified locally (Draft PR #6)
 - Runtime trading capability: local paper simulation only; no live execution
 - Authentication: no API key or private route is used for market data
-- Validation status: not run; this environment has no cargo, rustc or rustfmt
-- Lockfile status: Cargo.lock must be regenerated on a Rust-enabled host after resolving new workspace dependencies
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 103 workspace tests). Milestone 5 repairs: fixed compile errors (u16/u32 fee types, unused imports), removed the per-fill minimum-notional gate so fills agree with order-level sizing enforcement, corrected a test that expected a Filled status for a partially filled entry whose remainder is gap-invalidated below the stop, enforced the spread ceiling in `process_market`, made every sell fill on the bid side so a stop can never fill better than its trigger, persisted durable state only after successful operations, rejected idempotent retries of terminal orders, fixed the mark deduplication to consider all positions on a symbol, moved journal parse/serialize into `spawn_blocking`, shared the journal gate per path across store instances, documented the `ledger_mut` recovery boundary, expired resting exit orders with their candidate, and recorded the serde dependency decision in ADR-0008.
+- Lockfile status: regenerated and committed on the Rust-enabled host
+- Open work after Milestone 5: risk property tests, concurrent duplicate/crash-restart/disk-failure tests, dashboard/API surfaces, and independently sourced frozen research datasets remain for later milestones and are listed below.
 
 ## Milestone 0 — Project foundation and contracts
 

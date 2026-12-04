@@ -13,9 +13,9 @@ mod session;
 pub use executor::{MarketProcessingResult, PaperBroker, PaperError, SubmitOutcome};
 pub use journal::{JournalError, MAX_JOURNAL_BYTES, PaperJournalStore};
 pub use ledger::{
-    LedgerError, PAPER_EVENT_SCHEMA_VERSION, PaperEvent, PaperEventKind, PaperExitReason,
-    PaperFill, PaperLedger, PaperOrder, PaperOrderSide, PaperOrderStatus, PaperOrderType,
-    PaperPosition,
+    ExitOrderRequest, LedgerError, PAPER_EVENT_SCHEMA_VERSION, PaperEvent, PaperEventKind,
+    PaperExitReason, PaperFill, PaperLedger, PaperOrder, PaperOrderSide, PaperOrderStatus,
+    PaperOrderType, PaperPosition,
 };
 pub use risk::{
     ExecutionAssumptions, PaperConfig, PaperRiskAuthorization, RiskAssessment, RiskConfigError,

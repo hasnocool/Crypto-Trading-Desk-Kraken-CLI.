@@ -1,12 +1,25 @@
 use serde_json::Error as JsonError;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
 use crate::{LedgerError, PaperEvent, PaperLedger};
 
 pub const MAX_JOURNAL_BYTES: usize = 64 * 1024 * 1024;
+
+/// Process-global registry of per-path gates so two stores for the same
+/// journal file in one process serialize against each other.
+fn gate_for(path: &Path) -> Arc<Mutex<()>> {
+    static REGISTRY: OnceLock<std::sync::Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> =
+        OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| std::sync::Mutex::new(BTreeMap::new()));
+    let mut guard = registry
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.entry(path.to_path_buf()).or_default().clone()
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum JournalError {
@@ -41,10 +54,9 @@ pub struct PaperJournalStore {
 
 impl PaperJournalStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            gate: Arc::new(Mutex::new(())),
-        }
+        let path = path.into();
+        let gate = gate_for(&path);
+        Self { path, gate }
     }
 
     pub fn path(&self) -> &Path {
@@ -67,33 +79,48 @@ impl PaperJournalStore {
         if bytes.len() > MAX_JOURNAL_BYTES {
             return Err(JournalError::TooLarge);
         }
-        let text = std::str::from_utf8(&bytes).map_err(|_| JournalError::InvalidUtf8)?;
-        if text.trim().is_empty() {
-            return Err(JournalError::InvalidRecord);
-        }
-        let mut events = Vec::new();
-        for line in text.lines() {
-            if line.trim().is_empty() {
-                continue;
+        // Parsing up to 64 MiB of JSONL is CPU work: run it on a blocking
+        // thread instead of the async executor.
+        let events = tokio::task::spawn_blocking(move || {
+            let text = std::str::from_utf8(&bytes).map_err(|_| JournalError::InvalidUtf8)?;
+            if text.trim().is_empty() {
+                return Err(JournalError::InvalidRecord);
             }
-            let event = serde_json::from_str::<PaperEvent>(line)
-                .map_err(|_| JournalError::InvalidRecord)?;
-            events.push(event);
-        }
+            let mut events = Vec::new();
+            for line in text.lines() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let event = serde_json::from_str::<PaperEvent>(line)
+                    .map_err(|_| JournalError::InvalidRecord)?;
+                events.push(event);
+            }
+            Ok::<Vec<PaperEvent>, JournalError>(events)
+        })
+        .await
+        .map_err(|_| JournalError::InvalidRecord)??;
         Ok(Some(PaperLedger::restore(events)?))
     }
 
     pub async fn save(&self, ledger: &PaperLedger) -> Result<(), JournalError> {
         let _guard = self.gate.lock().await;
-        let mut bytes = Vec::with_capacity(ledger.events().len().saturating_mul(256));
-        for event in ledger.events() {
-            serde_json::to_writer(&mut bytes, event)
-                .map_err(|_: JsonError| JournalError::InvalidRecord)?;
-            bytes.push(b'\n');
-            if bytes.len() > MAX_JOURNAL_BYTES {
-                return Err(JournalError::TooLarge);
+        // Serializing the full journal is CPU work: run it on a blocking
+        // thread instead of the async executor.
+        let events = ledger.events().to_vec();
+        let bytes = tokio::task::spawn_blocking(move || {
+            let mut bytes = Vec::with_capacity(events.len().saturating_mul(256));
+            for event in &events {
+                serde_json::to_writer(&mut bytes, event)
+                    .map_err(|_: JsonError| JournalError::InvalidRecord)?;
+                bytes.push(b'\n');
+                if bytes.len() > MAX_JOURNAL_BYTES {
+                    return Err(JournalError::TooLarge);
+                }
             }
-        }
+            Ok::<Vec<u8>, JournalError>(bytes)
+        })
+        .await
+        .map_err(|_| JournalError::InvalidRecord)??;
         let parent = self
             .path
             .parent()

@@ -98,12 +98,17 @@ impl PaperSession {
         &mut self,
         result: Result<T, PaperError>,
     ) -> Result<T, PaperSessionError> {
-        match self.store.save(self.broker.ledger()).await {
-            Ok(()) => result.map_err(PaperSessionError::Paper),
-            Err(error) => {
-                self.persistence_failed = true;
-                Err(PaperSessionError::Journal(error))
-            }
+        // Durable state advances only after a successful operation: a failed
+        // call must not persist a partially applied mutation.
+        match result {
+            Ok(value) => match self.store.save(self.broker.ledger()).await {
+                Ok(()) => Ok(value),
+                Err(error) => {
+                    self.persistence_failed = true;
+                    Err(PaperSessionError::Journal(error))
+                }
+            },
+            Err(error) => Err(PaperSessionError::Paper(error)),
         }
     }
 

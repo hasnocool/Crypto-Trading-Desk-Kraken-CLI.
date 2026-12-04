@@ -33,7 +33,7 @@ The risk engine validates candidate/snapshot identity, instrument, timestamps, f
 - Entry limit fills must be at or below the limit and above the candidate stop. A gap below stop cancels the unfilled entry.
 - Partial fills consume only supplied liquidity and available cash plus fees.
 - Stop-loss triggers market-style sells; take-profit triggers limit sells. Stop wins if both trigger and supersedes a resting take-profit.
-- Protective/manual sells are processed before new entries.
+- Protective/manual sells are submitted before new entries; fills themselves are applied in chronological event order, so an older resting entry buy can consume the same tick's liquidity before a newly triggered protective sell.
 - Entry remainders are cancelled when a protective exit triggers.
 
 This is simplified simulation. Liquidity is a cap, not queue evidence. It does not model hidden liquidity, matching priority, exact intrabar path, adverse selection or actual execution. Paper fills are not Kraken fills.
