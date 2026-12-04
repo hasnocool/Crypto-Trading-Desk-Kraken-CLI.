@@ -4,7 +4,7 @@
 
 This crate is a historical research simulator. It does not use authenticated Kraken routes, create exchange orders, or authorize even paper orders. A backtest result is not a forecast, realized return, or evidence that a strategy is profitable.
 
-The engine is synchronous and deterministic. Applications must run large replay jobs on a bounded CPU/blocking worker pool, never directly on an async executor thread. The CLI reads local files asynchronously and submits replay to Tokio's blocking pool.
+The engine is synchronous and deterministic. Applications must run large replay jobs on a bounded CPU/blocking worker pool, never directly on an async executor thread. The CLI reads local files asynchronously with a hard size limit, then performs CSV parsing, canonical hashing and replay on Tokio's blocking pool.
 
 ## Frozen dataset contract
 
@@ -46,11 +46,13 @@ These outputs must not be described as actual exchange fills. Use trade-level an
 
 ## Chronological evaluation
 
-\`ChronologicalSplit::new\` returns non-overlapping train, validation and test index ranges. \`walk_forward_windows\` creates expanding-history windows: all bars before a test window are available only to warm up indicators; no candidate is permitted before that window's test start. Each test window gets a fresh simulated cash balance and starts without an inherited position.
+\`ChronologicalSplit::new\` returns non-overlapping train, validation and test index ranges. `run_backtest_segment` replays a caller-selected segment while using only earlier bars for indicator warm-up. \`walk_forward_windows\` creates expanding-history windows: all bars before a test window are available only to warm up indicators; no candidate is permitted before that window's test start. Each test window gets a fresh simulated cash balance and starts without an inherited position.
 
 \`run_parameter_sensitivity\` evaluates a bounded list of immutable configurations sequentially (maximum 256 per call). Parallel orchestration, persistence and large grid generation belong in a later bounded worker/experiment service, not inside this pure crate.
 
 ## Reports and metrics
+
+A report retains the complete `BacktestConfig` used for the run, including position and minimum notionals and every strategy parameter. The stable export writes these parameters alongside the deterministic experiment ID.
 
 A report records:
 

@@ -1,6 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::fmt::Write as _;
+use std::ops::Range;
 use trading_analytics::{IndicatorError, OhlcvBar};
 use trading_domain::{DataQuality, Decimal, MarketSnapshot};
 use trading_strategy::{BaselineStrategy, StrategyConfig, StrategyError, evaluate_baseline};
@@ -167,6 +168,8 @@ pub struct BacktestReport {
     pub evaluation_start_ms: i64,
     pub evaluation_end_ms: i64,
     pub execution: ExecutionModel,
+    /// Complete immutable configuration used to produce this report.
+    pub config: BacktestConfig,
     pub metrics: BacktestMetrics,
     pub completed_trades: Vec<CompletedTrade>,
     pub fills: Vec<SimulatedFill>,
@@ -251,18 +254,29 @@ pub fn run_backtest(
     dataset: &FrozenDataset,
     config: BacktestConfig,
 ) -> Result<BacktestReport, BacktestError> {
-    let end = dataset.bars().len();
-    run_backtest_range(dataset, config, 0, end)
+    run_backtest_segment(dataset, config, 0..dataset.bars().len())
 }
 
-/// Run only the selected test segment. Bars before test_start are available to
-/// indicators as chronological warm-up but cannot create orders or affect cash.
+/// Run a non-overlapping chronological segment. Earlier bars are available
+/// only as indicator warm-up and cannot create orders or affect cash.
+pub fn run_backtest_segment(
+    dataset: &FrozenDataset,
+    config: BacktestConfig,
+    evaluation_range: Range<usize>,
+) -> Result<BacktestReport, BacktestError> {
+    run_backtest_range(
+        dataset, config, evaluation_range.start, evaluation_range.end,
+    )
+}
+
+/// Run only a walk-forward test segment. Bars before test_start are available
+/// to indicators as chronological warm-up but cannot create orders or affect cash.
 pub fn run_backtest_window(
     dataset: &FrozenDataset,
     config: BacktestConfig,
     window: &WalkForwardWindow,
 ) -> Result<BacktestReport, BacktestError> {
-    run_backtest_range(dataset, config, window.test_start(), window.test_end())
+    run_backtest_segment(dataset, config, window.test_start()..window.test_end())
 }
 
 pub fn run_walk_forward(
@@ -510,6 +524,7 @@ fn run_backtest_range(
         evaluation_start_ms: start_bar.timestamp_ms,
         evaluation_end_ms: end_bar.timestamp_ms,
         execution: config.execution,
+        config,
         metrics: BacktestMetrics {
             starting_cash: config.starting_cash,
             final_cash,
@@ -552,7 +567,8 @@ fn try_entry(
     cash: &mut Decimal,
     config: BacktestConfig,
 ) -> Result<EntryOutcome, BacktestError> {
-    let requested_quantity = div(config.position_notional, candidate.entry)?;
+    let fill_price = adjusted_price(bar.open, true, config.execution)?;
+    let requested_quantity = div(config.position_notional, fill_price)?;
     let mut order = OrderOutcome {
         candidate_id: candidate.candidate_id.as_str().to_owned(),
         bar_timestamp_ms: bar.timestamp_ms,
@@ -578,7 +594,6 @@ fn try_entry(
         return Ok(empty(UnfilledReason::Expired));
     }
 
-    let fill_price = adjusted_price(bar.open, true, config.execution)?;
     if cmp(fill_price, candidate.stop)?.is_le() || cmp(fill_price, candidate.target)?.is_ge() {
         return Ok(empty(UnfilledReason::GapInvalidated));
     }
@@ -907,6 +922,7 @@ pub fn render_report_text(report: &BacktestReport) -> String {
     let mut output = String::new();
     let _ = writeln!(&mut output, "schema=backtest-report-v1");
     let _ = writeln!(&mut output, "experiment_id={}", report.experiment_id);
+    let _ = writeln!(&mut output, "dataset_schema_version={}", report.dataset.schema_version());
     let _ = writeln!(&mut output, "dataset_id={}", report.dataset.dataset_id());
     let _ = writeln!(&mut output, "dataset_sha256={}", report.dataset.sha256());
     let _ = writeln!(&mut output, "instrument={}", report.dataset.instrument().symbol());
@@ -921,6 +937,22 @@ pub fn render_report_text(report: &BacktestReport) -> String {
     let _ = writeln!(&mut output, "slippage_bps_per_side={}", report.execution.slippage_bps);
     let _ = writeln!(&mut output, "max_participation_bps={}", report.execution.max_participation_bps);
     let _ = writeln!(&mut output, "tick_size={}", report.execution.tick_size);
+    let config = report.config;
+    let _ = writeln!(&mut output, "configured_position_notional={}", config.position_notional);
+    let _ = writeln!(&mut output, "minimum_notional={}", config.minimum_notional);
+    let _ = writeln!(&mut output, "strategy_fast_ema_period={}", config.strategy_config.fast_ema_period);
+    let _ = writeln!(&mut output, "strategy_slow_ema_period={}", config.strategy_config.slow_ema_period);
+    let _ = writeln!(&mut output, "strategy_rsi_period={}", config.strategy_config.rsi_period);
+    let _ = writeln!(&mut output, "strategy_atr_period={}", config.strategy_config.atr_period);
+    let _ = writeln!(&mut output, "strategy_bollinger_period={}", config.strategy_config.bollinger_period);
+    let _ = writeln!(&mut output, "strategy_breakout_lookback={}", config.strategy_config.breakout_lookback);
+    let _ = writeln!(&mut output, "strategy_stop_atr_multiplier={}", config.strategy_config.stop_atr_multiplier);
+    let _ = writeln!(&mut output, "strategy_reward_risk_multiple={}", config.strategy_config.reward_risk_multiple);
+    let _ = writeln!(&mut output, "strategy_breakout_volume_multiple={}", config.strategy_config.breakout_volume_multiple);
+    let _ = writeln!(&mut output, "candidate_ttl_ms={}", config.strategy_config.candidate_ttl_ms);
+    let _ = writeln!(&mut output, "max_snapshot_age_ms={}", config.strategy_config.max_snapshot_age_ms);
+    let _ = writeln!(&mut output, "strategy_bar_interval_ms={}", config.strategy_config.bar_interval_ms);
+    let _ = writeln!(&mut output, "max_bar_age_intervals={}", config.strategy_config.max_bar_age_intervals);
     let metrics = &report.metrics;
     let _ = writeln!(&mut output, "starting_cash={}", metrics.starting_cash);
     let _ = writeln!(&mut output, "final_cash={}", metrics.final_cash);
@@ -990,7 +1022,8 @@ mod tests {
 
     use super::{
         BacktestConfig, ExecutionModel, ExitReason, FillPhase, FillReason, FillSide,
-        UnfilledReason, run_backtest, run_walk_forward,
+        UnfilledReason, capacity_for_bar, fee_for_notional, round_to_tick,
+        run_backtest, run_backtest_segment, run_walk_forward,
     };
     use crate::{FrozenDataset, parse_ohlcv_csv};
     use std::str::FromStr;
@@ -1052,6 +1085,11 @@ mod tests {
         let second = run_backtest(&data, config()).expect("run");
         assert_eq!(first, second);
         assert_eq!(first.dataset.sha256(), data.manifest().sha256());
+        assert_eq!(first.config, config());
+        let first_export = super::render_report_text(&first);
+        assert_eq!(first_export, super::render_report_text(&second));
+        assert!(first_export.contains("strategy_fast_ema_period=12"));
+        assert!(first_export.contains(&format!("dataset_sha256={}", data.manifest().sha256())));
         assert!(first.fills.iter().any(|fill| {
             fill.side == FillSide::Buy && fill.reason == FillReason::Entry
                 && fill.phase == FillPhase::AtOpen && fill.bar_timestamp_ms == 3_660_000
@@ -1077,16 +1115,19 @@ mod tests {
     }
 
     #[test]
-    fn zero_fee_and_no_liquidity_are_explicit_and_replayable() {
+    fn partial_entry_fill_is_recorded_without_rounding_up() {
         let data = dataset();
-        let mut no_liquidity = config();
-        no_liquidity.execution.max_participation_bps = 1;
-        let report = run_backtest(&data, no_liquidity).expect("run");
-        assert!(report.metrics.unfilled_orders > 0
-            || report.metrics.partial_entry_fills > 0
-            || report.metrics.completed_trades == 0);
+        let mut limited_capacity = config();
+        limited_capacity.execution.max_participation_bps = 10;
+        let report = run_backtest(&data, limited_capacity).expect("run");
+        assert_eq!(report.metrics.partial_entry_fills, 1);
+        let entry = report.fills.iter()
+            .find(|fill| fill.side == FillSide::Buy && fill.reason == FillReason::Entry)
+            .expect("entry fill");
+        let order = report.order_outcomes.first().expect("entry order");
+        assert!(entry.quantity.checked_cmp(order.requested_quantity).expect("cmp").is_lt());
+        assert_eq!(order.unfilled_reason, Some(UnfilledReason::PartialFill));
         assert_eq!(report.metrics.starting_cash, d("10000"));
-        assert!(report.dataset.sha256().len() == 64);
     }
 
     #[test]
@@ -1100,6 +1141,73 @@ mod tests {
         assert_eq!(reports.len(), 3);
         assert!(reports[0].evaluation_end_ms < reports[1].evaluation_start_ms);
         assert_ne!(reports[0].experiment_id, reports[1].experiment_id);
+    }
+
+
+
+    #[test]
+    fn chronological_train_validation_test_segments_are_replayable_without_overlap() {
+        let data = dataset();
+        let split = crate::ChronologicalSplit::new(data.bars().len(), 6_000, 2_000)
+            .expect("chronological split");
+        let train = run_backtest_segment(&data, config(), split.train()).expect("train run");
+        let validation = run_backtest_segment(&data, config(), split.validation())
+            .expect("validation run");
+        let test = run_backtest_segment(&data, config(), split.test()).expect("test run");
+        assert!(train.evaluation_end_ms < validation.evaluation_start_ms);
+        assert!(validation.evaluation_end_ms < test.evaluation_start_ms);
+        assert_eq!(test.evaluation_end_ms, data.manifest().end_ms());
+    }
+
+    #[test]
+    fn decimal_execution_primitives_preserve_tick_fee_and_capacity_rules() {
+        assert_eq!(round_to_tick(d("100.001"), d("0.01"), true).expect("buy tick"), d("100.01"));
+        assert_eq!(round_to_tick(d("100.009"), d("0.01"), false).expect("sell tick"), d("100.00"));
+        assert_eq!(fee_for_notional(d("100"), 40).expect("fee"), d("0.4"));
+        assert_eq!(capacity_for_bar(d("20"), 1_000).expect("capacity"), d("2"));
+        for bps in [1_u16, 10, 100, 500, 1_000, 5_000, 10_000] {
+            let cap = capacity_for_bar(d("123.456789"), bps).expect("capacity");
+            assert!(cap.checked_cmp(d("123.456789")).expect("cmp").is_le());
+        }
+    }
+
+    #[test]
+    fn fully_closed_trade_reconciles_cash_fees_and_volume_capacity() {
+        let original = dataset();
+        let mut bars = original.bars().to_vec();
+        let last = bars.last_mut().expect("last fixture bar");
+        last.high = d("1000");
+        last.low = d("1");
+        let collision = FrozenDataset::freeze(
+            "pnl-reconciliation-fixture",
+            original.manifest().instrument().clone(),
+            60_000,
+            bars.clone(),
+        ).expect("collision dataset");
+        let report = run_backtest(&collision, config()).expect("run");
+        assert!(report.open_position.is_none());
+
+        let cash_delta = report.metrics.final_cash
+            .checked_sub(report.metrics.starting_cash).expect("cash delta");
+        assert_eq!(cash_delta, report.metrics.realized_net_pnl);
+
+        let fees_from_fills = report.fills.iter().try_fold(
+            Decimal::zero(),
+            |total, fill| total.checked_add(fill.fee_paid),
+        ).expect("fill fees sum");
+        assert_eq!(fees_from_fills, report.metrics.fees_paid);
+
+        for bar in &bars {
+            let capacity = capacity_for_bar(
+                bar.volume, report.execution.max_participation_bps,
+            ).expect("bar capacity");
+            let filled_in_bar = report.fills.iter()
+                .filter(|fill| fill.bar_timestamp_ms == bar.timestamp_ms)
+                .try_fold(Decimal::zero(), |total, fill| {
+                    total.checked_add(fill.quantity)
+                }).expect("bar fill sum");
+            assert!(filled_in_bar.checked_cmp(capacity).expect("capacity compare").is_le());
+        }
     }
 
     #[test]

@@ -190,14 +190,9 @@ async fn backtest_command(args: &[String]) -> Result<(), Box<dyn std::error::Err
     if bytes.len() > MAX_CSV_BYTES {
         return Err(Error::new(ErrorKind::InvalidData, "CSV exceeds the 32 MiB limit").into());
     }
-    let csv = std::str::from_utf8(&bytes)?;
-    let bars = parse_ohlcv_csv(csv)
-        .map_err(|error| Error::new(ErrorKind::InvalidData, format!("invalid OHLCV CSV: {error:?}")))?;
     let instrument = InstrumentId::new(
         Venue::Kraken, symbol, base, quote,
     ).map_err(|_| Error::new(ErrorKind::InvalidInput, "invalid Kraken Spot instrument"))?;
-    let dataset = FrozenDataset::freeze("local-csv-import-v1", instrument, interval_ms, bars)
-        .map_err(|error| Error::new(ErrorKind::InvalidData, format!("dataset validation failed: {error:?}")))?;
 
     let parse_decimal = |index: usize, fallback: &str, label: &str| -> Result<Decimal, Error> {
         let raw = args.get(index).map(String::as_str).unwrap_or(fallback);
@@ -222,8 +217,16 @@ async fn backtest_command(args: &[String]) -> Result<(), Box<dyn std::error::Err
         },
     };
 
-    // Backtests are CPU work; do not execute them on Tokio's async worker.
-    let report = tokio::task::spawn_blocking(move || run_backtest(&dataset, config)).await??;
+    // CSV parsing, canonical hashing and replay are CPU work; move all of
+    // them off Tokio's async worker after the bounded asynchronous file read.
+    let report = tokio::task::spawn_blocking(move || {
+        let csv = std::str::from_utf8(&bytes).map_err(|error| error.to_string())?;
+        let bars = parse_ohlcv_csv(csv)
+            .map_err(|error| format!("invalid OHLCV CSV: {error:?}"))?;
+        let dataset = FrozenDataset::freeze("local-csv-import-v1", instrument, interval_ms, bars)
+            .map_err(|error| format!("dataset validation failed: {error:?}"))?;
+        run_backtest(&dataset, config).map_err(|error| format!("backtest failed: {error:?}"))
+    }).await?.map_err(|message| Error::new(ErrorKind::InvalidData, message))?;
     if let Some(output_path) = args.get(11) {
         tokio::fs::write(output_path, render_report_text(&report)).await?;
         println!("report export: {output_path}");
