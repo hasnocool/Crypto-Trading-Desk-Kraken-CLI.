@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 kraken-public = { path = "../../crates/kraken-public" }
 tokio.workspace = true
+desk-api = { path = "../../crates/desk-api" }
 trading-domain = { path = "../../crates/trading-domain" }
 trading-analytics = { path = "../../crates/trading-analytics" }
 trading-strategy = { path = "../../crates/trading-strategy" }

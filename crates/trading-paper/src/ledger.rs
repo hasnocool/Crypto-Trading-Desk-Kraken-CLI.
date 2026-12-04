@@ -209,6 +209,7 @@ pub struct PaperLedger {
     fees_paid: Decimal,
     positions: Vec<PaperPosition>,
     orders: Vec<PaperOrder>,
+    fills: Vec<PaperFill>,
     events: Vec<PaperEvent>,
     paused: bool,
     killed: bool,
@@ -256,6 +257,7 @@ impl PaperLedger {
             fees_paid: Decimal::zero(),
             positions: Vec::new(),
             orders: Vec::new(),
+            fills: Vec::new(),
             events: Vec::new(),
             paused: false,
             killed: false,
@@ -526,6 +528,16 @@ impl PaperLedger {
                 if !fill_price_valid {
                     return Err(LedgerError::InvalidFill);
                 }
+                self.fills.push(PaperFill {
+                    fill_id: fill_id.clone(),
+                    order_id: order_id.clone(),
+                    side: *side,
+                    quantity,
+                    price,
+                    fee_paid: fee,
+                    occurred_at_ms: event.occurred_at_ms,
+                    exit_reason: *exit_reason,
+                });
                 match side {
                     PaperOrderSide::Buy => {
                         if exit_reason.is_some() {
@@ -1268,6 +1280,10 @@ impl PaperLedger {
     pub fn positions(&self) -> &[PaperPosition] {
         &self.positions
     }
+    pub fn fills(&self) -> &[PaperFill] {
+        &self.fills
+    }
+
     pub fn orders(&self) -> &[PaperOrder] {
         &self.orders
     }
