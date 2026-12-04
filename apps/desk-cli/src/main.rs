@@ -6,6 +6,7 @@
 use std::io::{Error, ErrorKind};
 use std::process::ExitCode;
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue};
@@ -51,6 +52,7 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         Some("market") => market_command(&args[1..]).await?,
         Some("backtest") => backtest_command(&args[1..]).await?,
         Some("paper") => paper_command(&args[1..]).await?,
+        Some("serve") => serve_command(&args[1..]).await?,
         Some("help") | None => print_help(),
         Some(other) => {
             return Err(
@@ -446,6 +448,40 @@ async fn market_analyze(
 
     println!("Research output only. Candidates are not orders or execution approvals.");
     Ok(())
+}
+
+/// Serve the local read-only API over an existing paper journal.
+async fn serve_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let path = args.first().ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "usage: desk serve <journal-path> [bind-address] [port]",
+        )
+    })?;
+    let mut config = desk_api::ApiConfig::default();
+    if let Some(address) = args.get(1) {
+        config.bind_address = address.clone();
+    }
+    if let Some(port) = args.get(2) {
+        config.port = port
+            .parse()
+            .map_err(|_| Error::new(ErrorKind::InvalidInput, "port must be a number"))?;
+    }
+    let store = PaperJournalStore::new(path);
+    let session = trading_paper::PaperSession::open(trading_paper::PaperConfig::default(), store)
+        .await
+        .map_err(|error| Error::new(ErrorKind::NotFound, format!("journal: {error}")))?;
+    println!(
+        "serving read-only desk API on {} (Ctrl-C to stop)",
+        config.socket_address()?
+    );
+    desk_api::serve(
+        config,
+        Arc::new(desk_api::PaperSessionState::new(Arc::new(
+            tokio::sync::Mutex::new(session),
+        ))),
+    )
+    .await
 }
 
 async fn paper_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {

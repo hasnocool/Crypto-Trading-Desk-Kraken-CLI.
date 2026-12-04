@@ -28,4 +28,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 printf '\n== Tests ==\n'
 cargo test --workspace
 
+printf '\n== Dashboard ==\n'
+# The dashboard is a TypeScript/Vite client; build it when Node is available
+# so the full local gate covers the frontend too.
+if command -v npm >/dev/null 2>&1; then
+    (cd apps/desk-dashboard && npm run build)
+else
+    printf 'npm not available; dashboard build skipped\n'
+fi
+
 printf '\nAll local CI checks passed.\n'

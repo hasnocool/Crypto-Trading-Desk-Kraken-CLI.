@@ -119,3 +119,11 @@ Implementation branch: `feat/milestone-5-paper-portfolio-risk` · [Draft PR #6](
 The `trading-paper` crate adds exact-decimal risk sizing, an authorization capability created only by its deterministic risk engine, long-only simulated Spot orders, partial fills, stop/target exits, a schema-versioned event ledger, and an async JSONL journal. The CLI supports paper journal init/status/pause/resume/kill. Candidate submission and market-tick processing are exposed as Rust APIs; dashboard/API work remains deferred. See [docs/PAPER_TRADING.md](docs/PAPER_TRADING.md).
 
 No Rust build, test or Clippy success is claimed. Cargo.lock must be regenerated on a Rust-enabled host before verification.
+
+## Local API and dashboard
+
+- `desk serve <journal-path> [bind-address] [port]` serves the read-only local
+  JSON API on 127.0.0.1:8488 by default (wider binds are rejected).
+- `apps/desk-dashboard` is the React/TypeScript/Vite client; run `npm install`
+  and `npm run dev` with the API running, or `npm run build` for a static
+  bundle. See ADR-0006 and ADR-0009 for the boundary decisions.
