@@ -338,8 +338,8 @@ pub(crate) fn parse_analysis(
     if schema_version != AGENT_SCHEMA_VERSION {
         return Err(ParseError::InvalidSchema);
     }
-    let returned_role =
-        parse_role(required_string(object, "role", 64)?).ok_or(ParseError::InvalidSchema)?;
+    let returned_role = parse_role(required_string(object, "role", 64)?.as_str())
+        .ok_or(ParseError::InvalidSchema)?;
     if returned_role != role {
         return Err(ParseError::InvalidSchema);
     }
@@ -347,7 +347,7 @@ pub(crate) fn parse_analysis(
     if returned_snapshot != snapshot_id {
         return Err(ParseError::SnapshotMismatch);
     }
-    let stance = AgentStance::parse(required_string(object, "stance", 32)?)
+    let stance = AgentStance::parse(required_string(object, "stance", 32)?.as_str())
         .ok_or(ParseError::InvalidSchema)?;
     let confidence = required_u64(object, "confidence_bps")?;
     if confidence > 10_000 {
@@ -607,7 +607,8 @@ mod tests {
 
     #[test]
     fn accepts_only_typed_snapshot_linked_evidence() {
-        let allowed = input().evidence_ids();
+        let research_input = input();
+        let allowed = research_input.evidence_ids();
         let report = parse_analysis(
             &valid_json(),
             SpecialistRole::Technical,
@@ -623,7 +624,8 @@ mod tests {
 
     #[test]
     fn rejects_unknown_keys_unbounded_confidence_and_wrong_snapshot() {
-        let allowed = input().evidence_ids();
+        let research_input = input();
+        let allowed = research_input.evidence_ids();
         let extra = valid_json().replace(
             r#""missing_information":[]}"#,
             r#""missing_information":[],"approve_order":true}"#,
@@ -660,7 +662,8 @@ mod tests {
     #[test]
     fn rejects_unknown_evidence_references_and_invalid_input() {
         let raw = valid_json().replace("ticker-1", "fabricated-id");
-        let allowed = input().evidence_ids();
+        let research_input = input();
+        let allowed = research_input.evidence_ids();
         assert!(parse_analysis(&raw, SpecialistRole::Technical, "snap-001", 60, &allowed).is_err());
         let mut invalid = input();
         invalid.evidence.push(invalid.evidence[0].clone());
@@ -678,7 +681,8 @@ mod tests {
 
     #[test]
     fn rejects_response_with_a_different_forecast_horizon() {
-        let allowed = input().evidence_ids();
+        let research_input = input();
+        let allowed = research_input.evidence_ids();
         assert_eq!(
             parse_analysis(
                 &valid_json(),
