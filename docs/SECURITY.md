@@ -70,6 +70,33 @@ Future API/dashboard services bind to 127.0.0.1 by default. State-changing endpo
 
 Bound symbol scans, concurrent agents, subprocess output, request bodies, queues, retries, backtests and model budgets. Apply timeouts and cancellation. Protect the database from unbounded writes and uncontrolled retention.
 
+## Kraken paper-workspace integration (Milestone 6)
+
+The `kraken-paper` crate drives the official Kraken CLI's spot paper engine:
+simulated money filled at live public prices, requiring no API key, no
+account, and no credentials of any kind.
+
+- The command surface is a closed enum (`PaperCommand`). It has no live-order,
+  funding, withdrawal, earn, subaccount, or futures variant, so a live
+  execution path is unrepresentable rather than merely discouraged. Tests
+  assert every variant maps to a `paper` or `workspace` verb.
+- The child environment is cleared and rebuilt from an explicit allow-list
+  (PATH, HOME); the workspace is selected by argv, never inherited. No
+  `KRAKEN_*` credential variable from the parent can leak in, and none is
+  needed.
+- Every successful response is rejected unless it carries `"mode":"paper"`. A
+  missing, live, or unexpected mode value fails closed before any parsing.
+- Before any mutation the adapter re-reads workspace status and refuses to
+  proceed when the reported workspace differs from the configured one.
+- Inputs (pair, volume, price, order id) are validated before spawn; argv is
+  built as arrays and no shell is ever constructed.
+- Output is bounded (4 MiB default) and checked before the child is reaped;
+  commands run under a deadline, and an unfinished order-like command is
+  treated as ambiguous rather than retried.
+- The unrestricted Kraken MCP server is not used by this project.
+- `desk kraken paper reconcile` compares the local paper journal with the
+  Kraken paper workspace and reports balance and trade-count differences.
+
 ## Mandatory safety invariants
 
 1. Initial execution modes are limited to research, backtest, local paper and explicitly configured Kraken paper.

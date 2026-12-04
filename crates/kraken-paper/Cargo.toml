@@ -1,0 +1,18 @@
+[package]
+name = "kraken-paper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "process", "rt", "time"] }
+trading-domain = { path = "../trading-domain" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

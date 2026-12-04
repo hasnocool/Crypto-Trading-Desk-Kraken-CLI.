@@ -9,6 +9,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use kraken_paper::{KrakenPaperClient, PaperClientConfig, PaperCommand};
 use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue};
 use tokio::io::AsyncReadExt;
 use trading_analytics::OhlcvBar;
@@ -53,6 +54,7 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         Some("backtest") => backtest_command(&args[1..]).await?,
         Some("paper") => paper_command(&args[1..]).await?,
         Some("serve") => serve_command(&args[1..]).await?,
+        Some("kraken") => kraken_paper_command(&args[1..]).await?,
         Some("help") | None => print_help(),
         Some(other) => {
             return Err(
@@ -447,6 +449,219 @@ async fn market_analyze(
     }
 
     println!("Research output only. Candidates are not orders or execution approvals.");
+    Ok(())
+}
+
+/// Live Kraken spot paper trading: simulated money at live public prices.
+///
+/// The adapter only drives the Kraken CLI's paper commands; no live order,
+/// funding, withdrawal, or futures path exists in `PaperCommand`, and every
+/// response must carry `"mode":"paper"` or the operation fails closed.
+async fn kraken_paper_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let rest = match args.first().map(String::as_str) {
+        Some("paper") => &args[1..],
+        _ => args,
+    };
+    let action = rest.first().map(String::as_str).ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "usage: desk kraken paper <init|status|balance|orders|history|buy|sell|cancel> <workspace> ...",
+        )
+    })?;
+    let workspace = rest
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| "desk-sandbox".to_owned());
+    let client = KrakenPaperClient::new(PaperClientConfig::new(workspace));
+
+    match action {
+        "init" => {
+            let receipt = client
+                .create_workspace("10000", "USD", "0.0026", "0.001")
+                .await?;
+            println!(
+                "created paper workspace {} ({} {}, fee {} , slippage {})",
+                receipt.name,
+                receipt.capital,
+                receipt.currency,
+                receipt.fee_rate,
+                receipt.slippage_rate
+            );
+        }
+        "status" => {
+            let status = client.status().await?;
+            println!(
+                "paper workspace {}: value {} {} (unrealized {}), trades {}, open orders {}",
+                status.workspace,
+                status.current_value,
+                status.starting_currency,
+                status.unrealized_pnl,
+                status.total_trades,
+                status.open_orders
+            );
+        }
+        "balance" => {
+            for balance in client.balance().await? {
+                println!(
+                    "{}: total {} (reserved {}, available {})",
+                    balance.asset, balance.total, balance.reserved, balance.available
+                );
+            }
+        }
+        "orders" => {
+            let orders = client.orders().await?;
+            for order in &orders.orders {
+                println!(
+                    "{} {} {} {} @ {} (reserved {} {})",
+                    order.order_id,
+                    order.side,
+                    order.order_type,
+                    order.volume,
+                    order.price,
+                    order.reserved_amount,
+                    order.reserved_asset
+                );
+            }
+            println!("{} open paper orders", orders.count);
+        }
+        "history" => {
+            let history = client.history().await?;
+            for trade in &history.trades {
+                println!(
+                    "{} {} {} {} @ {} fee {} ({} at {})",
+                    trade.trade_id,
+                    trade.side,
+                    trade.volume,
+                    trade.pair,
+                    trade.price,
+                    trade.fee,
+                    trade.status,
+                    trade.time
+                );
+            }
+            println!(
+                "{} filled, {} cancelled paper trades",
+                history.filled_count, history.cancelled_count
+            );
+        }
+        "buy" | "sell" => {
+            let pair = rest.get(2).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk paper kraken buy <pair> <volume> [price]",
+                )
+            })?;
+            let volume = rest.get(3).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk paper kraken buy <pair> <volume> [price]",
+                )
+            })?;
+            let command = match (action, rest.get(4)) {
+                ("buy", None) => PaperCommand::MarketBuy {
+                    pair: pair.clone(),
+                    volume: volume.clone(),
+                },
+                ("buy", Some(price)) => PaperCommand::LimitBuy {
+                    pair: pair.clone(),
+                    volume: volume.clone(),
+                    price: price.clone(),
+                },
+                ("sell", None) => PaperCommand::MarketSell {
+                    pair: pair.clone(),
+                    volume: volume.clone(),
+                },
+                ("sell", Some(price)) => PaperCommand::LimitSell {
+                    pair: pair.clone(),
+                    volume: volume.clone(),
+                    price: price.clone(),
+                },
+                _ => unreachable!("matched action"),
+            };
+            let receipt = client.submit(&command).await?;
+            println!(
+                "{} {} {} {} @ {} in {}{}",
+                receipt.action,
+                receipt.side,
+                receipt.volume,
+                receipt.pair,
+                receipt.price,
+                receipt.workspace,
+                receipt
+                    .trade_id
+                    .as_ref()
+                    .map(|id| format!(" (trade {id})"))
+                    .unwrap_or_default()
+            );
+        }
+        "cancel" => {
+            let order_id = rest.get(2).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk paper kraken cancel <order-id>",
+                )
+            })?;
+            let cancelled = client.cancel(order_id).await?;
+            println!("cancelled {} paper orders", cancelled.cancelled.len());
+        }
+        "reconcile" => {
+            // Compare the local paper journal with the Kraken paper workspace.
+            let journal = rest.get(2).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk kraken paper reconcile <workspace> <journal-path>",
+                )
+            })?;
+            let store = PaperJournalStore::new(journal);
+            let session =
+                trading_paper::PaperSession::open(trading_paper::PaperConfig::default(), store)
+                    .await
+                    .map_err(|error| {
+                        Error::new(ErrorKind::NotFound, format!("journal: {error}"))
+                    })?;
+            let ledger = session.ledger();
+
+            // Local balances: quote cash plus any open positions.
+            let mut local_balances: Vec<(String, Decimal)> =
+                vec![("USD".to_owned(), ledger.cash())];
+            for position in ledger.positions() {
+                local_balances.push((position.instrument.base().to_owned(), position.quantity));
+            }
+            let remote_balances = client.balance().await?;
+            let remote_history = client.history().await?;
+            let balance_differences =
+                kraken_paper::reconcile_balances(&local_balances, &remote_balances);
+            println!("paper workspace {}:", client.config().workspace);
+            println!("  local fills recorded: {}", ledger.fills().len());
+            println!("  workspace filled trades: {}", remote_history.filled_count);
+            if balance_differences.is_empty()
+                && ledger.fills().len() as u64 == remote_history.filled_count
+            {
+                println!("  reconciled: balances and trade counts agree");
+            } else {
+                for difference in &balance_differences {
+                    println!(
+                        "  MISMATCH {}: local {} vs workspace {}",
+                        difference.asset, difference.local, difference.remote
+                    );
+                }
+                if ledger.fills().len() as u64 != remote_history.filled_count {
+                    println!(
+                        "  MISMATCH trade count: local {} vs workspace {}",
+                        ledger.fills().len(),
+                        remote_history.filled_count
+                    );
+                }
+            }
+        }
+        other => {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                format!("unknown paper action: {other}"),
+            )
+            .into());
+        }
+    }
     Ok(())
 }
 

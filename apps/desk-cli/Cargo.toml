@@ -11,6 +11,7 @@ name = "desk"
 path = "src/main.rs"
 
 [dependencies]
+kraken-paper = { path = "../../crates/kraken-paper" }
 kraken-public = { path = "../../crates/kraken-public" }
 tokio.workspace = true
 desk-api = { path = "../../crates/desk-api" }
