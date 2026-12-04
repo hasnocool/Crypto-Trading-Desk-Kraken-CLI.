@@ -702,7 +702,7 @@ Status: public REST/WebSocket adapter and CLI scaffold committed on feat/milesto
 
 Deliverables:
 - Public-only async Kraken Spot REST client for AssetPairs, Ticker, OHLC and Depth.
-- Public WebSocket v2 instrument catalogue and ticker snapshot/update stream with bounded subscriptions.
+- Public WebSocket v2 instrument catalogue and ticker snapshot/update stream with bounded subscriptions, retaining every symbol update in each message.
 - Exact decimal parsing, shared REST pacing, bounded request timeout/response size and typed errors.
 - CLI commands for v2 instrument catalogue, REST pair catalogue, ticker, OHLC and depth.
 - Documentation and tests proving public market data does not add API-Key/API-Sign headers.

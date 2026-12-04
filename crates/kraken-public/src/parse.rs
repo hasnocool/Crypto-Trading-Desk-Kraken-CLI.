@@ -226,42 +226,46 @@ pub(crate) fn parse_order_book(result: &Value, received_at_ms: i64) -> Result<Or
 pub(crate) fn parse_websocket_ticker(
     message: &Value,
     received_at_ms: i64,
-) -> Result<Option<TickerUpdate>, KrakenPublicError> {
+) -> Result<Vec<TickerUpdate>, KrakenPublicError> {
     if message.get("success").and_then(Value::as_bool) == Some(false) {
         let error = message.get("error").and_then(Value::as_str)
             .unwrap_or("Kraken rejected the public WebSocket subscription");
         return Err(KrakenPublicError::Api(vec![error.to_owned()]));
     }
     if message.get("channel").and_then(Value::as_str) != Some("ticker") {
-        return Ok(None);
+        return Ok(Vec::new());
     }
+
     let data = message.get("data").and_then(Value::as_array)
-        .and_then(|items| items.first())
-        .ok_or(KrakenPublicError::InvalidResponse("ticker event has no data"))?;
-    let symbol = data.get("symbol").and_then(Value::as_str)
-        .ok_or(KrakenPublicError::InvalidResponse("ticker event has no symbol"))?;
+        .filter(|items| !items.is_empty())
+        .ok_or(KrakenPublicError::InvalidResponse("ticker event has no data array"))?;
     let event_kind = match message.get("type").and_then(Value::as_str) {
         Some("snapshot") => TickerEventKind::Snapshot,
         Some("update") => TickerEventKind::Update,
         _ => return Err(KrakenPublicError::InvalidResponse("unknown ticker event type")),
     };
-    Ok(Some(TickerUpdate {
-        symbol: symbol.to_owned(),
-        source_timestamp: data.get("timestamp").and_then(Value::as_str).map(ToOwned::to_owned),
-        event_kind,
-        bid: optional_decimal(data, "bid")?,
-        bid_quantity: optional_decimal(data, "bid_qty")?,
-        ask: optional_decimal(data, "ask")?,
-        ask_quantity: optional_decimal(data, "ask_qty")?,
-        last: optional_decimal(data, "last")?,
-        volume_24h: optional_decimal(data, "volume")?,
-        vwap_24h: optional_decimal(data, "vwap")?,
-        low_24h: optional_decimal(data, "low")?,
-        high_24h: optional_decimal(data, "high")?,
-        change_24h: optional_decimal(data, "change")?,
-        change_percent_24h: optional_decimal(data, "change_pct")?,
-        received_at_ms,
-    }))
+
+    data.iter().map(|item| {
+        let symbol = item.get("symbol").and_then(Value::as_str)
+            .ok_or(KrakenPublicError::InvalidResponse("ticker event has no symbol"))?;
+        Ok(TickerUpdate {
+            symbol: symbol.to_owned(),
+            source_timestamp: item.get("timestamp").and_then(Value::as_str).map(ToOwned::to_owned),
+            event_kind,
+            bid: optional_decimal(item, "bid")?,
+            bid_quantity: optional_decimal(item, "bid_qty")?,
+            ask: optional_decimal(item, "ask")?,
+            ask_quantity: optional_decimal(item, "ask_qty")?,
+            last: optional_decimal(item, "last")?,
+            volume_24h: optional_decimal(item, "volume")?,
+            vwap_24h: optional_decimal(item, "vwap")?,
+            low_24h: optional_decimal(item, "low")?,
+            high_24h: optional_decimal(item, "high")?,
+            change_24h: optional_decimal(item, "change")?,
+            change_percent_24h: optional_decimal(item, "change_pct")?,
+            received_at_ms,
+        })
+    }).collect()
 }
 
 #[cfg(test)]
@@ -369,18 +373,26 @@ mod tests {
     fn parses_public_websocket_ticker_snapshot() {
         let message = json!({
             "channel": "ticker", "type": "snapshot",
-            "data": [{
-                "symbol": "BTC/USD", "timestamp": "2026-12-04T00:00:00.000000Z", "bid": 100.125, "bid_qty": 1.25,
-                "ask": 100.250, "ask_qty": 2.5, "last": 100.2,
-                "volume": 125.1, "vwap": 99.9, "low": 90.0, "high": 110.0,
-                "change": 0.2, "change_pct": 0.2
-            }]
+            "data": [
+                {
+                    "symbol": "BTC/USD", "timestamp": "2026-12-04T00:00:00.000000Z", "bid": 100.125, "bid_qty": 1.25,
+                    "ask": 100.250, "ask_qty": 2.5, "last": 100.2,
+                    "volume": 125.1, "vwap": 99.9, "low": 90.0, "high": 110.0,
+                    "change": 0.2, "change_pct": 0.2
+                },
+                {"symbol": "ETH/USD", "timestamp": "2026-12-04T00:00:00.000000Z", "bid": 10.25}
+            ]
         });
-        let update = parse_websocket_ticker(&message, 500)
-            .expect("valid ws message").expect("ticker update");
-        assert_eq!(update.event_kind, TickerEventKind::Snapshot);
-        assert_eq!(update.source_timestamp.as_deref(), Some("2026-12-04T00:00:00.000000Z"));
-        assert_eq!(update.bid.expect("bid").to_string(), "100.125");
-        assert_eq!(update.ask.expect("ask").to_string(), "100.25");
+        let updates = parse_websocket_ticker(&message, 500).expect("valid ws message");
+        assert_eq!(updates.len(), 2);
+        assert_eq!(updates[0].event_kind, TickerEventKind::Snapshot);
+        assert_eq!(updates[0].source_timestamp.as_deref(), Some("2026-12-04T00:00:00.000000Z"));
+        assert_eq!(updates[0].bid.expect("bid").to_string(), "100.125");
+        assert_eq!(updates[0].ask.expect("ask").to_string(), "100.25");
+        assert_eq!(updates[1].symbol, "ETH/USD");
+        assert_eq!(updates[1].bid.expect("bid").to_string(), "10.25");
+
+        let pong = json!({"method": "pong", "req_id": 2});
+        assert!(parse_websocket_ticker(&pong, 500).expect("pong is control traffic").is_empty());
     }
 }

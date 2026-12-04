@@ -38,7 +38,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Parse REST strings and WebSocket JSON numeric tokens into exact Decimal values.
 - [x] Add shared asynchronous public REST request pacing with a conservative 1.1-second cadence, holding the slot permit through request initiation.
 - [x] Add request timeout, bounded response size and typed HTTP/API/rate-limit errors.
-- [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing, preserving Kraken's RFC3339 source timestamp.
+- [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing for every item in each data array, preserving Kraken's RFC3339 source timestamp.
 - [x] Add public WebSocket v2 instrument-channel snapshot parsing and a CLI catalogue command.
 - [x] Add a 12-second connection timeout and application-level JSON ping every 45 seconds; application layer owns reconnect and resubscribe.
 - [x] Add CLI commands for pair catalogue, ticker, OHLC and order-book reads.

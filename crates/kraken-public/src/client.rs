@@ -175,7 +175,23 @@ impl KrakenPublicClient {
 }
 
 fn normalize_rest_pair(pair: &str) -> Result<String, KrakenPublicError> {
-    let normalized = pair.trim().replace('/', "").to_ascii_uppercase();
+    let input = pair.trim();
+    let compact = if let Some((base, quote)) = input.split_once('/') {
+        if base.is_empty() || quote.is_empty() || quote.contains('/') {
+            return Err(KrakenPublicError::InvalidParameter(
+                "pair must be REST alias or one BASE/QUOTE symbol",
+            ));
+        }
+        format!("{base}{quote}")
+    } else {
+        if input.contains('/') {
+            return Err(KrakenPublicError::InvalidParameter(
+                "pair must be REST alias or one BASE/QUOTE symbol",
+            ));
+        }
+        input.to_owned()
+    };
+    let normalized = compact.to_ascii_uppercase();
     if normalized.is_empty() || normalized.len() > 32
         || !normalized.bytes().all(|byte| byte.is_ascii_alphanumeric())
     {
@@ -208,6 +224,8 @@ mod tests {
     #[test]
     fn rejects_untrusted_pair_input() {
         assert!(normalize_rest_pair("BTC/USD?foo=bar").is_err());
+        assert!(normalize_rest_pair("BTC//USD").is_err());
+        assert!(normalize_rest_pair("BTC/USD/ETH").is_err());
         assert!(normalize_rest_pair("").is_err());
     }
 

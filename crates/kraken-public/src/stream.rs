@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -19,6 +20,7 @@ pub struct KrakenTickerStream {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     keepalive: Interval,
     next_ping_id: u32,
+    pending_updates: VecDeque<TickerUpdate>,
 }
 
 impl KrakenTickerStream {
@@ -56,16 +58,25 @@ impl KrakenTickerStream {
         );
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
-        Ok(Self { socket, keepalive, next_ping_id: 2 })
+        Ok(Self {
+            socket,
+            keepalive,
+            next_ping_id: 2,
+            pending_updates: VecDeque::new(),
+        })
     }
 
     /// Receive the next ticker snapshot/update.
     ///
     /// The application owns reconnect/resubscribe and must obtain a fresh
-    /// snapshot after reconnect. This method sends a client ping every 45s
-    /// while waiting, even when no ticker changes are arriving.
+    /// snapshot after reconnect. This method sends an application-level
+    /// JSON ping every 45s while waiting, even when no ticker changes arrive.
     pub async fn next_update(&mut self) -> Result<Option<TickerUpdate>, KrakenPublicError> {
         loop {
+            if let Some(update) = self.pending_updates.pop_front() {
+                return Ok(Some(update));
+            }
+
             tokio::select! {
                 _ = self.keepalive.tick() => {
                     // Spot WebSocket v2 uses an application-level JSON ping;
@@ -83,9 +94,9 @@ impl KrakenTickerStream {
                     match message? {
                         Message::Text(text) => {
                             let value: Value = serde_json::from_str(text.as_ref())?;
-                            if let Some(update) = parse_websocket_ticker(&value, unix_time_millis())? {
-                                return Ok(Some(update));
-                            }
+                            self.pending_updates.extend(
+                                parse_websocket_ticker(&value, unix_time_millis())?
+                            );
                         }
                         Message::Ping(payload) => {
                             self.socket.send(Message::Pong(payload)).await?;
