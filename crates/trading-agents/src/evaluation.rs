@@ -274,6 +274,12 @@ pub async fn evaluate_frozen_research_set(
         evaluation_hash.update(spec.role.as_str().as_bytes());
         evaluation_hash.update(spec.model_id.as_bytes());
         evaluation_hash.update(spec.prompt_version.as_bytes());
+        // Hash the actual prompt template text and the agent schema, so a
+        // prompt or contract edit without a version bump still changes the
+        // evaluation identity and cannot be mistaken for a prior evaluation.
+        evaluation_hash
+            .update(crate::prompt::system_prompt(spec.role, &spec.prompt_version).as_bytes());
+        evaluation_hash.update(crate::contracts::AGENT_SCHEMA_VERSION.as_bytes());
         evaluation_hash.update(provider.provider_id().as_bytes());
         evaluation_hash.update(spec.max_input_tokens.to_be_bytes());
         evaluation_hash.update(spec.max_output_tokens.to_be_bytes());
