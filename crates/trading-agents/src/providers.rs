@@ -120,7 +120,7 @@ impl ModelProvider for GeminiProvider {
             }
             let body = gemini_interaction_body(&request);
             let response = self.client.post("https://generativelanguage.googleapis.com/v1beta/interactions")
-                .header("x-goog-api-key", &self.api_key)
+                .header("x-goog-api-key", self.api_key.as_str())
                 .header(CONTENT_TYPE, "application/json")
                 .json(&body)
                 .send()
@@ -292,16 +292,14 @@ fn gemini_compatible_schema(mut schema: Value) -> Value {
 }
 
 fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, ProviderError> {
-    if value.get("status").and_then(Value::as_str) != Some("completed") {
-        return Err(ProviderError::InvalidResponse);
-    }
+    let status = value.get("status").and_then(Value::as_str).unwrap_or_default();
     let steps = value.get("steps").and_then(Value::as_array)
         .ok_or(ProviderError::InvalidResponse)?;
     let mut content = String::new();
     let mut tool_calls_returned = false;
     for step in steps {
         let step_type = step.get("type").and_then(Value::as_str).unwrap_or_default();
-        if matches!(step_type, "function_call" | "function_result" | "tool_call" | "code_execution_call") {
+        if !matches!(step_type, "model_output" | "thought" | "user_input") {
             tool_calls_returned = true;
         }
         if step_type != "model_output" { continue; }
@@ -309,7 +307,7 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
             .ok_or(ProviderError::InvalidResponse)?;
         for part in parts {
             let part_type = part.get("type").and_then(Value::as_str).unwrap_or_default();
-            if matches!(part_type, "function_call" | "tool_call" | "code_execution_call") {
+            if part_type != "text" {
                 tool_calls_returned = true;
             }
             if part_type == "text" {
@@ -320,9 +318,12 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
             }
         }
     }
-    // Even an empty model-output step may be billable (for example when the
-    // provider completes without returning a visible text step). Preserve
-    // usage so the coordinator can record the failed analysis cost.
+    if status != "completed" && !tool_calls_returned {
+        return Err(ProviderError::InvalidResponse);
+    }
+    // An empty model-output set may still be billable. Preserve usage so the
+    // coordinator can record the failed analysis cost. A requires_action status
+    // with a tool step is returned as metadata and rejected by the coordinator.
     let usage = value.get("usage").ok_or(ProviderError::InvalidResponse)?;
     let input_tokens = usage.get("total_input_tokens").and_then(Value::as_u64)
         .ok_or(ProviderError::InvalidResponse)?;
@@ -331,7 +332,8 @@ fn parse_gemini_interaction_response(value: Value) -> Result<ProviderResponse, P
     Ok(ProviderResponse {
         content,
         usage: ProviderUsage { input_tokens, output_tokens },
-        finish_reason: value.get("finish_reason").and_then(Value::as_str).map(str::to_owned),
+        finish_reason: value.get("finish_reason").and_then(Value::as_str).map(str::to_owned)
+            .or_else(|| (status != "completed").then(|| status.to_owned())),
         tool_calls_returned,
         provider_reported_model_id: value.get("model").and_then(Value::as_str).map(str::to_owned),
     })
@@ -343,9 +345,11 @@ fn parse_chat_completion_response(value: Value) -> Result<ProviderResponse, Prov
         .and_then(|choices| choices.first())
         .ok_or(ProviderError::InvalidResponse)?;
     let message = choice.get("message").ok_or(ProviderError::InvalidResponse)?;
+    let reported_finish_reason = choice.get("finish_reason").and_then(Value::as_str);
     let tool_calls_returned = message.get("tool_calls").and_then(Value::as_array)
         .is_some_and(|calls| !calls.is_empty())
-        || message.get("function_call").is_some_and(|call| !call.is_null());
+        || message.get("function_call").is_some_and(|call| !call.is_null())
+        || matches!(reported_finish_reason, Some("tool_calls" | "function_call"));
     let content = message.get("content").and_then(Value::as_str).unwrap_or_default();
     if !tool_calls_returned && content.is_empty() {
         return Err(ProviderError::InvalidResponse);
@@ -358,7 +362,7 @@ fn parse_chat_completion_response(value: Value) -> Result<ProviderResponse, Prov
     Ok(ProviderResponse {
         content: content.to_owned(),
         usage: ProviderUsage { input_tokens, output_tokens },
-        finish_reason: choice.get("finish_reason").and_then(Value::as_str).map(str::to_owned),
+        finish_reason: reported_finish_reason.map(str::to_owned),
         tool_calls_returned,
         provider_reported_model_id: value.get("model").and_then(Value::as_str).map(str::to_owned),
     })
@@ -454,6 +458,38 @@ mod tests {
             .expect("tool call is returned as metadata, not executed");
         assert!(parsed_tool_call.tool_calls_returned);
 
+        let gemini_builtin_tool = json!({
+            "status": "completed",
+            "steps": [{"type":"google_search_call","content":[]}],
+            "usage": {"total_input_tokens": 12, "total_output_tokens": 4},
+            "model": "gemini-flash-latest"
+        });
+        let parsed_builtin_tool = parse_gemini_interaction_response(gemini_builtin_tool)
+            .expect("unexpected provider step is recorded");
+        assert!(parsed_builtin_tool.tool_calls_returned);
+
+        let gemini_requires_action = json!({
+            "status": "requires_action",
+            "steps": [{"type":"function_call","name":"lookup","arguments":"{}"}],
+            "usage": {"total_input_tokens": 8, "total_output_tokens": 2},
+            "model": "gemini-flash-latest"
+        });
+        let parsed_requires_action = parse_gemini_interaction_response(gemini_requires_action)
+            .expect("requires_action tool calls are retained, not run");
+        assert!(parsed_requires_action.tool_calls_returned);
+        assert_eq!(parsed_requires_action.finish_reason.as_deref(), Some("requires_action"));
+
+        let empty_output = json!({
+            "status": "completed",
+            "steps": [{"type":"thought","content":[]}],
+            "usage": {"total_input_tokens": 12, "total_output_tokens": 4},
+            "model": "gemini-flash-latest"
+        });
+        let parsed_empty = parse_gemini_interaction_response(empty_output)
+            .expect("empty but billable response preserves usage");
+        assert!(parsed_empty.content.is_empty());
+        assert_eq!(parsed_empty.usage.output_tokens, 4);
+
         let llama = json!({
             "choices": [{
                 "message": {"content": "{\"ok\":true}"},
@@ -474,5 +510,16 @@ mod tests {
         });
         let parsed_tool_call = parse_chat_completion_response(tool_call).expect("tool metadata");
         assert!(parsed_tool_call.tool_calls_returned);
+
+        let finish_reason_tool_call = json!({
+            "choices": [{
+                "message": {"content": null, "tool_calls": []},
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+        });
+        let parsed_finish_reason = parse_chat_completion_response(finish_reason_tool_call)
+            .expect("tool finish reason should be preserved");
+        assert!(parsed_finish_reason.tool_calls_returned);
     }
 }
