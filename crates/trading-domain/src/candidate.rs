@@ -99,8 +99,14 @@ impl TradeCandidate {
             return Err(CandidateError::InvalidTimestamp);
         }
 
-        let stop_below_entry = self.stop.checked_cmp(self.entry).is_some_and(|value| value.is_lt());
-        let target_above_entry = self.target.checked_cmp(self.entry).is_some_and(|value| value.is_gt());
+        let stop_below_entry = self
+            .stop
+            .checked_cmp(self.entry)
+            .is_some_and(|value| value.is_lt());
+        let target_above_entry = self
+            .target
+            .checked_cmp(self.entry)
+            .is_some_and(|value| value.is_gt());
 
         if !self.entry.is_positive() || !stop_below_entry || !target_above_entry {
             return Err(CandidateError::InvalidPriceGeometry);

@@ -33,7 +33,10 @@ impl Decimal {
     }
 
     pub const fn zero() -> Self {
-        Self { coefficient: 0, scale: 0 }
+        Self {
+            coefficient: 0,
+            scale: 0,
+        }
     }
 
     pub const fn coefficient(self) -> i128 {
@@ -134,8 +137,14 @@ mod tests {
 
     #[test]
     fn formats_decimal_values_without_float_conversion() {
-        assert_eq!(Decimal::new(12345, 2).expect("valid scale").to_string(), "123.45");
-        assert_eq!(Decimal::new(-7, 3).expect("valid scale").to_string(), "-0.007");
+        assert_eq!(
+            Decimal::new(12345, 2).expect("valid scale").to_string(),
+            "123.45"
+        );
+        assert_eq!(
+            Decimal::new(-7, 3).expect("valid scale").to_string(),
+            "-0.007"
+        );
         assert_eq!(Decimal::new(0, 8).expect("valid scale").to_string(), "0");
     }
 
