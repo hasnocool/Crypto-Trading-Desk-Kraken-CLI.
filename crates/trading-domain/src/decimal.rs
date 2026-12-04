@@ -4,7 +4,7 @@ use std::fmt;
 /// Exact base-10 decimal represented by an integer coefficient and scale.
 ///
 /// For example, coefficient 12345 with scale 2 represents 123.45.
-/// This type deliberately avoids binary floating-point for financial values.
+/// Values are normalized so numerically equal decimals also compare equal.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Decimal {
     coefficient: i128,
@@ -19,10 +19,16 @@ pub enum DecimalError {
 impl Decimal {
     pub const MAX_SCALE: u32 = 18;
 
-    pub const fn new(coefficient: i128, scale: u32) -> Result<Self, DecimalError> {
+    pub const fn new(mut coefficient: i128, mut scale: u32) -> Result<Self, DecimalError> {
         if scale > Self::MAX_SCALE {
             return Err(DecimalError::ScaleOutOfRange);
         }
+
+        while scale > 0 && coefficient % 10 == 0 {
+            coefficient /= 10;
+            scale -= 1;
+        }
+
         Ok(Self { coefficient, scale })
     }
 
@@ -48,18 +54,12 @@ impl Decimal {
 
     pub fn checked_add(self, other: Self) -> Option<Self> {
         let (left, right, scale) = Self::aligned_coefficients(self, other)?;
-        Some(Self {
-            coefficient: left.checked_add(right)?,
-            scale,
-        })
+        Self::new(left.checked_add(right)?, scale).ok()
     }
 
     pub fn checked_sub(self, other: Self) -> Option<Self> {
         let (left, right, scale) = Self::aligned_coefficients(self, other)?;
-        Some(Self {
-            coefficient: left.checked_sub(right)?,
-            scale,
-        })
+        Self::new(left.checked_sub(right)?, scale).ok()
     }
 
     pub fn checked_cmp(self, other: Self) -> Option<Ordering> {
@@ -89,7 +89,31 @@ impl Decimal {
 
 impl fmt::Display for Decimal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}e-{}", self.coefficient, self.scale)
+        let value = self.coefficient.to_string();
+        let is_negative = value.starts_with('-');
+        let digits = value.strip_prefix('-').unwrap_or(&value);
+        let scale = usize::try_from(self.scale).map_err(|_| fmt::Error)?;
+
+        if scale == 0 {
+            return formatter.write_str(&value);
+        }
+
+        if is_negative {
+            formatter.write_str("-")?;
+        }
+
+        if digits.len() <= scale {
+            formatter.write_str("0.")?;
+            for _ in 0..(scale - digits.len()) {
+                formatter.write_str("0")?;
+            }
+            formatter.write_str(digits)
+        } else {
+            let split = digits.len() - scale;
+            formatter.write_str(&digits[..split])?;
+            formatter.write_str(".")?;
+            formatter.write_str(&digits[split..])
+        }
     }
 }
 
@@ -99,6 +123,21 @@ mod tests {
 
     use super::{Decimal, DecimalError};
     use std::cmp::Ordering;
+
+    #[test]
+    fn normalizes_equal_values_to_the_same_representation() {
+        assert_eq!(
+            Decimal::new(100, 2).expect("valid scale"),
+            Decimal::new(1, 0).expect("valid scale")
+        );
+    }
+
+    #[test]
+    fn formats_decimal_values_without_float_conversion() {
+        assert_eq!(Decimal::new(12345, 2).expect("valid scale").to_string(), "123.45");
+        assert_eq!(Decimal::new(-7, 3).expect("valid scale").to_string(), "-0.007");
+        assert_eq!(Decimal::new(0, 8).expect("valid scale").to_string(), "0");
+    }
 
     #[test]
     fn compares_values_with_different_scales() {
@@ -112,8 +151,8 @@ mod tests {
         let left = Decimal::new(123, 2).expect("valid scale");
         let right = Decimal::new(7, 2).expect("valid scale");
         let sum = left.checked_add(right).expect("no overflow");
-        assert_eq!(sum.coefficient(), 130);
-        assert_eq!(sum.scale(), 2);
+        assert_eq!(sum.coefficient(), 13);
+        assert_eq!(sum.scale(), 1);
     }
 
     #[test]

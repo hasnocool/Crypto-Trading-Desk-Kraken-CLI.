@@ -26,8 +26,6 @@ daily_loss_limit_bps = 150
 max_single_asset_notional_bps = 2000
 allow_short = false
 allow_leverage = false
-allow_live_orders = false
-allow_withdrawals = false
 
 [agents]
 enabled = false

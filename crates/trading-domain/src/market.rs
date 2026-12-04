@@ -95,6 +95,7 @@ pub enum MarketSnapshotError {
     InvalidTimestamp,
     NegativePriceOrVolume,
     CrossedBook,
+    PriceComparisonOverflow,
 }
 
 impl MarketSnapshot {
@@ -119,7 +120,10 @@ impl MarketSnapshot {
         }
 
         if let (Some(bid), Some(ask)) = (self.bid, self.ask) {
-            if bid.checked_cmp(ask).is_some_and(|ordering| ordering.is_gt()) {
+            let ordering = bid
+                .checked_cmp(ask)
+                .ok_or(MarketSnapshotError::PriceComparisonOverflow)?;
+            if ordering.is_gt() {
                 return Err(MarketSnapshotError::CrossedBook);
             }
         }
