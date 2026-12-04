@@ -41,7 +41,9 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         Some("market") => market_command(&args[1..]).await?,
         Some("help") | None => print_help(),
         Some(other) => {
-            return Err(Error::new(ErrorKind::InvalidInput, format!("unknown command: {other}")).into());
+            return Err(
+                Error::new(ErrorKind::InvalidInput, format!("unknown command: {other}")).into(),
+            );
         }
     }
     Ok(())
@@ -52,17 +54,22 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
     match args.first().map(String::as_str) {
         Some("instruments") => {
             let instruments = fetch_instrument_catalogue().await?;
-            let online = instruments.iter()
+            let online = instruments
+                .iter()
                 .filter(|pair| pair.status.as_deref() == Some("online"))
                 .collect::<Vec<_>>();
             for pair in &online {
-                println!("{:12} {}/{}", pair.symbol, pair.base_asset, pair.quote_asset);
+                println!(
+                    "{:12} {}/{}",
+                    pair.symbol, pair.base_asset, pair.quote_asset
+                );
             }
             println!("{} online Kraken Spot v2 instruments", online.len());
         }
         Some("pairs") => {
             let pairs = client.asset_pairs().await?;
-            let online = pairs.iter()
+            let online = pairs
+                .iter()
                 .filter(|pair| pair.status.as_deref() == Some("online"))
                 .collect::<Vec<_>>();
             for pair in &online {
@@ -76,9 +83,9 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
             println!("{} online public REST spot pairs", online.len());
         }
         Some("ticker") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market ticker XBTUSD"
-            ))?;
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(ErrorKind::InvalidInput, "usage: desk market ticker XBTUSD")
+            })?;
             let ticker = client.ticker(pair).await?;
             println!("pair: {}", ticker.pair_key);
             println!("bid: {}", ticker.bid);
@@ -90,30 +97,42 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
             println!("received_at_ms: {}", ticker.received_at_ms);
         }
         Some("ohlc") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60"
-            ))?;
-            let raw_interval = args.get(2).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60"
-            ))?;
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60")
+            })?;
+            let raw_interval = args.get(2).ok_or_else(|| {
+                Error::new(ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60")
+            })?;
             let interval = OhlcInterval::from_str(raw_interval)
                 .map_err(|error| Error::new(ErrorKind::InvalidInput, error))?;
             let result = client.ohlc(pair, interval).await?;
             println!("pair: {}", result.pair_key);
             println!("candles: {}", result.candles.len());
-            println!("cursor: {}", result.last_cursor.as_deref().unwrap_or("unavailable"));
+            println!(
+                "cursor: {}",
+                result.last_cursor.as_deref().unwrap_or("unavailable")
+            );
             if let Some(last) = result.candles.last() {
                 println!("latest candle open time: {}", last.open_time_seconds);
-                println!("latest candle is current/incomplete: {}", last.is_current_interval);
+                println!(
+                    "latest candle is current/incomplete: {}",
+                    last.is_current_interval
+                );
                 println!("latest close: {}", last.close);
             }
         }
         Some("depth") => {
-            let pair = args.get(1).ok_or_else(|| Error::new(
-                ErrorKind::InvalidInput, "usage: desk market depth XBTUSD [count]"
-            ))?;
-            let depth = args.get(2).map(|value| value.parse::<u16>())
-                .transpose()?.unwrap_or(10);
+            let pair = args.get(1).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "usage: desk market depth XBTUSD [count]",
+                )
+            })?;
+            let depth = args
+                .get(2)
+                .map(|value| value.parse::<u16>())
+                .transpose()?
+                .unwrap_or(10);
             let book = client.order_book(pair, depth).await?;
             println!("pair: {}", book.pair_key);
             println!("bids: {}", book.bids.len());
@@ -125,9 +144,13 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
                 println!("best_ask: {} @ {}", best_ask.price, best_ask.quantity);
             }
         }
-        _ => return Err(Error::new(
-            ErrorKind::InvalidInput, "usage: desk market <instruments|pairs|ticker|ohlc|depth> ..."
-        ).into()),
+        _ => {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "usage: desk market <instruments|pairs|ticker|ohlc|depth> ...",
+            )
+            .into());
+        }
     }
     Ok(())
 }
