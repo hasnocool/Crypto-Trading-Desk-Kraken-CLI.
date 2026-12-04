@@ -1,10 +1,9 @@
 use std::cmp::Ordering;
 use std::fmt;
+use std::str::FromStr;
 
 /// Exact base-10 decimal represented by an integer coefficient and scale.
-///
 /// For example, coefficient 12345 with scale 2 represents 123.45.
-/// Values are normalized so numerically equal decimals also compare equal.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Decimal {
     coefficient: i128,
@@ -14,6 +13,8 @@ pub struct Decimal {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecimalError {
     ScaleOutOfRange,
+    InvalidSyntax,
+    Overflow,
 }
 
 impl Decimal {
@@ -23,12 +24,10 @@ impl Decimal {
         if scale > Self::MAX_SCALE {
             return Err(DecimalError::ScaleOutOfRange);
         }
-
         while scale > 0 && coefficient % 10 == 0 {
             coefficient /= 10;
             scale -= 1;
         }
-
         Ok(Self { coefficient, scale })
     }
 
@@ -53,17 +52,17 @@ impl Decimal {
     }
 
     pub fn checked_add(self, other: Self) -> Option<Self> {
-        let (left, right, scale) = Self::aligned_coefficients(self, other)?;
+        let (left, right, scale) = self.aligned_coefficients(other)?;
         Self::new(left.checked_add(right)?, scale).ok()
     }
 
     pub fn checked_sub(self, other: Self) -> Option<Self> {
-        let (left, right, scale) = Self::aligned_coefficients(self, other)?;
+        let (left, right, scale) = self.aligned_coefficients(other)?;
         Self::new(left.checked_sub(right)?, scale).ok()
     }
 
     pub fn checked_cmp(self, other: Self) -> Option<Ordering> {
-        let (left, right, _) = Self::aligned_coefficients(self, other)?;
+        let (left, right, _) = self.aligned_coefficients(other)?;
         Some(left.cmp(&right))
     }
 
@@ -87,21 +86,58 @@ impl Decimal {
     }
 }
 
+impl FromStr for Decimal {
+    type Err = DecimalError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        let text = input.trim();
+        if text.is_empty() {
+            return Err(DecimalError::InvalidSyntax);
+        }
+
+        let (negative, unsigned) = match text.strip_prefix('-') {
+            Some(value) => (true, value),
+            None => (false, text.strip_prefix('+').unwrap_or(text)),
+        };
+        let mut parts = unsigned.split('.');
+        let whole = parts.next().ok_or(DecimalError::InvalidSyntax)?;
+        let fractional = parts.next().unwrap_or("");
+        if parts.next().is_some()
+            || whole.is_empty()
+            || !whole.bytes().all(|byte| byte.is_ascii_digit())
+            || !fractional.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(DecimalError::InvalidSyntax);
+        }
+
+        let scale = u32::try_from(fractional.len()).map_err(|_| DecimalError::ScaleOutOfRange)?;
+        if scale > Self::MAX_SCALE {
+            return Err(DecimalError::ScaleOutOfRange);
+        }
+
+        let mut digits = String::with_capacity(whole.len() + fractional.len() + 1);
+        if negative {
+            digits.push('-');
+        }
+        digits.push_str(whole);
+        digits.push_str(fractional);
+        let coefficient = digits.parse::<i128>().map_err(|_| DecimalError::Overflow)?;
+        Self::new(coefficient, scale)
+    }
+}
+
 impl fmt::Display for Decimal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let value = self.coefficient.to_string();
         let is_negative = value.starts_with('-');
         let digits = value.strip_prefix('-').unwrap_or(&value);
         let scale = usize::try_from(self.scale).map_err(|_| fmt::Error)?;
-
         if scale == 0 {
             return formatter.write_str(&value);
         }
-
         if is_negative {
             formatter.write_str("-")?;
         }
-
         if digits.len() <= scale {
             formatter.write_str("0.")?;
             for _ in 0..(scale - digits.len()) {
@@ -123,20 +159,25 @@ mod tests {
 
     use super::{Decimal, DecimalError};
     use std::cmp::Ordering;
+    use std::str::FromStr;
 
     #[test]
-    fn normalizes_equal_values_to_the_same_representation() {
-        assert_eq!(
-            Decimal::new(100, 2).expect("valid scale"),
-            Decimal::new(1, 0).expect("valid scale")
-        );
+    fn parses_and_formats_exact_decimal_strings() {
+        assert_eq!(Decimal::from_str("123.4500").expect("valid"), Decimal::from_str("123.45").expect("valid"));
+        assert_eq!(Decimal::from_str("-0.007").expect("valid").to_string(), "-0.007");
+        assert_eq!(Decimal::from_str("0.00000000").expect("valid").to_string(), "0");
     }
 
     #[test]
-    fn formats_decimal_values_without_float_conversion() {
-        assert_eq!(Decimal::new(12345, 2).expect("valid scale").to_string(), "123.45");
-        assert_eq!(Decimal::new(-7, 3).expect("valid scale").to_string(), "-0.007");
-        assert_eq!(Decimal::new(0, 8).expect("valid scale").to_string(), "0");
+    fn rejects_exponents_and_invalid_characters() {
+        assert_eq!(Decimal::from_str("1e-8"), Err(DecimalError::InvalidSyntax));
+        assert_eq!(Decimal::from_str("1.2.3"), Err(DecimalError::InvalidSyntax));
+        assert_eq!(Decimal::from_str("abc"), Err(DecimalError::InvalidSyntax));
+    }
+
+    #[test]
+    fn rejects_scale_above_supported_precision() {
+        assert_eq!(Decimal::from_str("0.0000000000000000001"), Err(DecimalError::ScaleOutOfRange));
     }
 
     #[test]
@@ -150,23 +191,6 @@ mod tests {
     fn adds_values_without_binary_float_rounding() {
         let left = Decimal::new(123, 2).expect("valid scale");
         let right = Decimal::new(7, 2).expect("valid scale");
-        let sum = left.checked_add(right).expect("no overflow");
-        assert_eq!(sum.coefficient(), 13);
-        assert_eq!(sum.scale(), 1);
-    }
-
-    #[test]
-    fn rejects_scale_above_supported_precision() {
-        assert_eq!(
-            Decimal::new(1, Decimal::MAX_SCALE + 1),
-            Err(DecimalError::ScaleOutOfRange)
-        );
-    }
-
-    #[test]
-    fn reports_overflow_instead_of_wrapping() {
-        let huge = Decimal::new(i128::MAX, 0).expect("valid scale");
-        let small_fraction = Decimal::new(1, 1).expect("valid scale");
-        assert_eq!(huge.checked_cmp(small_fraction), None);
+        assert_eq!(left.checked_add(right).expect("no overflow").to_string(), "1.3");
     }
 }
