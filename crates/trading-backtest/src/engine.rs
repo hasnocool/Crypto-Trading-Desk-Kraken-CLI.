@@ -986,7 +986,7 @@ pub fn render_report_text(report: &BacktestReport) -> String {
     for fill in &report.fills {
         let _ = writeln!(
             &mut output,
-            "fill={},{:?},{:?},{:?},{:?},{},{},{}",
+            "fill={},{:?},{:?},{:?},{},{},{},{}",
             fill.bar_timestamp_ms, fill.phase, fill.side, fill.reason,
             fill.quantity, fill.price, fill.fee_paid, report.strategy_id,
         );

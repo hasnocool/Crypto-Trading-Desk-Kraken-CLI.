@@ -315,7 +315,7 @@ mod tests {
             FrozenDataset::freeze("fixture", instrument(), 60_000, irregular).err(),
             Some(DatasetError::IrregularTimestamps),
         );
-        assert!(parse_ohlcv_csv("timestamp_ms,open,high,low,close,volume\n1,1,2,0.5,1,3\n").is_err());
+        assert!(parse_ohlcv_csv("timestamp_ms,open,high,low,close,volume\n1,1,0.5,0.2,1,3\n").is_err());
     }
 
     #[test]
