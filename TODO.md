@@ -5,10 +5,10 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 0 — Project foundation and contracts
-- Status: In progress
+- Status: In progress (contracts, ADRs, and local validation complete; review before milestone sign-off)
 - Repository mode: foundation only
 - Runtime trading capability: none
-- Validation status: not run in this environment; confirm Rust toolchain availability on the developer host
+- Validation status: run locally on 2026-12-04 — `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1 (3acc79c0c 2026-11-05)`, Linux x86_64-unknown-linux-gnu; `scripts/ci.sh` passed (formatting, Clippy `-D warnings`, 23 workspace tests). Toolchain install, formatting, and a test-module import error were fixed during validation; see commit history on this branch.
 
 ## Milestone 0 — Project foundation and contracts
 
@@ -18,19 +18,23 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Create a Rust 2024 workspace with minimal dependency surface.
 - [x] Add the first domain-contract crate and a small operator CLI.
 - [x] Define safe execution-mode and paper-order authorization contracts.
+- [x] Add fill (`PaperFill`) and append-only audit (`AuditEvent`) domain contracts with fail-closed tests.
 - [x] Document architecture and trust boundaries.
+- [x] Record ADR-0004 (Kraken CLI data source), ADR-0005 (SQLite persistence), ADR-0006 (dashboard), and ADR-0007 (model adapters).
+- [x] Add the version-compatibility policy for the Kraken CLI and model adapters.
 - [x] Add explicit security constraints and coding-agent instructions.
 - [x] Add local formatting, lint, test, and CI scripts.
 - [x] Add default configuration with research-only mode.
+- [x] Run rustup/toolchain installation on the development host.
+- [x] Run cargo fmt --all -- --check (initially failing; fixed with `cargo fmt --all`).
+- [x] Run cargo test --workspace (initially failing on a test-module import error; fixed).
+- [x] Run cargo clippy --workspace --all-targets -- -D warnings (passes after the import fix).
+- [x] Run scripts/ci.sh and record exact results (all checks passed).
+- [x] Review workspace/contracts against PROJECT_PLAN.md and resolve mismatches (fills/audit contracts, missing ADRs, and compatibility policy added).
 
 ### Remaining before Milestone 0 can be marked complete
 
-- [ ] Run rustup/toolchain installation on the development host if required.
-- [ ] Run cargo fmt --all -- --check.
-- [ ] Run cargo test --workspace.
-- [ ] Run cargo clippy --workspace --all-targets -- -D warnings.
-- [ ] Run scripts/ci.sh and record exact results.
-- [ ] Review workspace/contracts against PROJECT_PLAN.md and resolve any mismatch.
+- [ ] Independent review of the contracts, ADRs, and validation evidence against the Milestone 0 exit criteria.
 
 ## Milestone 1 — Read-only Kraken market data
 

@@ -4,7 +4,7 @@
 **Plan date:** 2026-12-04  
 **Implementation branch:** `feat/milestone-0-foundation`  
 **Review:** [Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1)  
-**Status:** Milestone 0 foundation scaffold created; local Rust verification pending  
+**Status:** Milestone 0 foundation, contracts, ADRs, and compatibility policy complete; local Rust verification passed on the branch (see TODO.md for the exact environment and results)  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
 > This document defines the proposed product, architecture, safety model, delivery milestones, and evidence required before any strategy can be considered for further testing. It does not claim that AI can predict markets or produce profits. The system must earn trust through reproducible results after trading costs and risk controls.
