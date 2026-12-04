@@ -5,7 +5,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 2 — Deterministic analytics and strategy baselines
-- Status: Milestone 1 remains unverified on feat/milestone-1-kraken-public-data; Milestone 2 implementation scaffold committed to feat/milestone-2-deterministic-analytics
+- Status: Milestone 1 remains unverified on feat/milestone-1-kraken-public-data; Milestone 2 implementation scaffold committed to feat/milestone-2-deterministic-analytics (Draft PR #3)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
 - Validation status: not run; this environment has no cargo, rustc or rustfmt
@@ -72,7 +72,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Emit long-only research candidates with ATR-based stops and configured reward/risk targets.
 - [x] Preserve the exact source MarketSnapshot ID, instrument and strategy ID/version in candidate output.
 - [x] Require explicit evaluation time and reject stale snapshots or stale completed-bar series.
-- [x] Add a public-only CLI analysis command using Kraken ticker + completed OHLC candles.
+- [x] Add a public-only CLI analysis command using completed OHLC candles followed by a fresh Kraken ticker snapshot.
 - [x] Add deterministic formula, edge-case, timestamp, strategy-control and snapshot-identity tests.
 
 ### Remaining before Milestone 2 can be marked complete
