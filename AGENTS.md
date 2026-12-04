@@ -26,7 +26,9 @@ This is the mandatory entry point for automated and human contributors.
 
 - Use current stable Rust, edition 2024, with the workspace MSRV kept explicit.
 - Keep dependencies minimal and justify new runtime, serialization, persistence or UI dependencies in an ADR.
-- Use decimal/fixed-point representations for prices, quantities, fees and money. Do not use f32/f64 for financial state.
+- Use decimal/fixed-point representations for prices, quantities, fees and money. Do not use f32/f64 for financial state or indicator calculations.
+- Analytics functions must be pure, receive timestamps/configuration as inputs, document rounding and never read the wall clock.
+- Strategy baselines emit research candidates tied to immutable snapshot IDs; a candidate is not an order and cannot authorize execution.
 - Runtime network, database and child-process I/O must be async and non-blocking. Bound concurrency, queues, retries, output sizes and resource use.
 - Do not block Tokio executor threads with synchronous I/O or CPU-heavy analysis. Use bounded worker pools for CPU-heavy work.
 - Do not use shell command construction to invoke external tools. Use argument arrays and explicit environment allow-lists.

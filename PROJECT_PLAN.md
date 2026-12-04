@@ -2,9 +2,9 @@
 
 **Repository:** `hasnocool/Crypto-Trading-Desk-Kraken-CLI.`  
 **Plan date:** 2026-12-04  
-**Implementation branch:** `feat/milestone-1-kraken-public-data`  
+**Implementation branch:** `feat/milestone-2-deterministic-analytics`  
 **Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2)  
-**Status:** Milestone 0 scaffold established; Milestone 1 public-market-data scaffold committed; Rust, lockfile and live endpoint verification pending  
+**Status:** Milestone 1 public adapter scaffold and Milestone 2 analytics/strategy scaffold committed on stacked branches; Rust checks, lockfile generation and live Kraken verification pending  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
 > This document defines the proposed product, architecture, safety model, delivery milestones, and evidence required before any strategy can be considered for further testing. It does not claim that AI can predict markets or produce profits. The system must earn trust through reproducible results after trading costs and risk controls.
@@ -717,17 +717,23 @@ Exit criteria:
 
 ### Milestone 2 — Deterministic analytics and strategy baselines
 
+Status: initial analytics and strategy implementation scaffold committed to feat/milestone-2-deterministic-analytics, stacked on Milestone 1. Rust verification and historical strategy evaluation remain pending.
+
 Deliverables:
-- Decimal-safe market and monetary types.
-- Versioned deterministic indicators and feature calculations.
-- Initial trend, mean-reversion, breakout, and no-trade baselines.
-- Structured candidate contract and strategy explanation trace.
-- Dashboard opportunity scanner and candidate detail page.
+- Pure exact-decimal analytics crate with SMA, EMA, Wilder RSI, MACD, Wilder ATR, rolling VWAP, rolling return volatility and Bollinger bands.
+- Validated OHLCV candle contract with explicit close-time timestamps and monotonicity/geometry checks.
+- Explicit 12-decimal output scale and half-away-from-zero rounding at arithmetic boundaries.
+- Versioned trend-following, mean-reversion, breakout and no-trade research baselines.
+- Snapshot-linked long-only TradeCandidate proposals with ATR-based stop and configured reward/risk target.
+- CLI analyze command consuming public Kraken ticker and completed OHLC candle data.
 
 Exit criteria:
-- Formula tests, boundary/property tests, and timestamp alignment tests pass.
-- Every candidate links to the exact data snapshot and strategy version.
-- No agent or UI value can alter deterministic calculations.
+- Rust formatting, compilation, unit tests, Clippy and property tests pass.
+- Formula, boundary, timestamp alignment and decimal rounding behavior are verified.
+- Each candidate references the exact immutable snapshot, instrument and strategy version.
+- Stale snapshots and stale completed-bar series are rejected.
+- Strategy performance is evaluated on frozen historical data against no-trade and appropriate benchmarks after modeled costs.
+- No agent, strategy rule or UI value can authorize or execute an order.
 
 ### Milestone 3 — Historical backtesting and replay
 

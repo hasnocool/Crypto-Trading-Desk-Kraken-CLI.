@@ -4,8 +4,8 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 1 — Read-only Kraken market data
-- Status: Public adapter scaffold committed to feat/milestone-1-kraken-public-data; verification pending
+- Current milestone: 2 — Deterministic analytics and strategy baselines
+- Status: Milestone 1 remains unverified on feat/milestone-1-kraken-public-data; Milestone 2 implementation scaffold committed to feat/milestone-2-deterministic-analytics
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
 - Validation status: not run; this environment has no cargo, rustc or rustfmt
@@ -57,11 +57,33 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Milestone 2 — Deterministic analytics and strategy baselines
 
-- [ ] Implement decimal-safe indicators and feature contracts.
-- [ ] Add formula, boundary, timestamp-alignment and property tests.
-- [ ] Implement trend, mean-reversion, breakout and no-trade baseline strategies.
-- [ ] Version strategy definitions and candidate output schemas.
-- [ ] Ensure all candidates refer to immutable market snapshot IDs.
+### Implemented in this branch; verification pending
+
+- [x] Add checked Decimal multiplication, division, absolute value and square root with explicit output scale and rounding.
+- [x] Add validated OHLCV bars with strict candle-close timestamp ordering and OHLC geometry checks.
+- [x] Implement SMA and SMA-seeded EMA.
+- [x] Implement Wilder RSI and ATR with defined flat/gain-only behavior.
+- [x] Implement MACD with signal line and histogram.
+- [x] Implement rolling VWAP from typical price and volume.
+- [x] Implement rolling population standard deviation of close-to-close returns (not annualized).
+- [x] Implement Bollinger bands using population standard deviation.
+- [x] Define 12-decimal indicator output precision and half-away-from-zero rounding boundaries.
+- [x] Add trend-following, mean-reversion, breakout and no-trade baseline rules.
+- [x] Emit long-only research candidates with ATR-based stops and configured reward/risk targets.
+- [x] Preserve the exact source MarketSnapshot ID, instrument and strategy ID/version in candidate output.
+- [x] Require explicit evaluation time and reject stale snapshots or stale completed-bar series.
+- [x] Add a public-only CLI analysis command using Kraken ticker + completed OHLC candles.
+- [x] Add deterministic formula, edge-case, timestamp, strategy-control and snapshot-identity tests.
+
+### Remaining before Milestone 2 can be marked complete
+
+- [ ] Run cargo check, cargo fmt, cargo test and Clippy on a Rust-enabled host; fix all compiler/lint failures.
+- [ ] Regenerate and commit Cargo.lock after dependency resolution.
+- [ ] Add property tests for Decimal arithmetic, indicator ranges, monotonicity and rounding.
+- [ ] Add CLI/service integration fixtures for each REST interval and the final in-progress candle exclusion.
+- [ ] Freeze historical datasets and compare each baseline with no-trade and appropriate benchmarks after fee/spread/slippage assumptions.
+- [ ] Add immutable strategy configuration manifests and reproducible experiment result records.
+- [ ] Do not label any baseline profitable or execution-ready based on implementation tests.
 
 ## Milestone 3 — Historical backtesting and replay
 
