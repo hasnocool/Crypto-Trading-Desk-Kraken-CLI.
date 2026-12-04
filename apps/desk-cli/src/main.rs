@@ -11,7 +11,7 @@ use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue
 use trading_domain::{ExecutionMode, InstrumentId, Venue};
 use trading_analytics::OhlcvBar;
 use trading_strategy::{
-    BaselineStrategy, StrategyConfig, StrategyError, StrategySignal, evaluate_baseline,
+    BaselineStrategy, StrategyConfig, StrategyError, evaluate_baseline,
 };
 
 #[tokio::main]
@@ -205,7 +205,10 @@ async fn market_analyze(
         .map_err(|error| Error::new(ErrorKind::InvalidData, format!("invalid market snapshot: {error:?}")))?;
 
     let now_ms = ticker.received_at_ms;
-    let config = StrategyConfig::default();
+    let mut config = StrategyConfig::default();
+    config.bar_interval_ms = interval_seconds
+        .checked_mul(1_000)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval milliseconds overflow"))?;
 
     println!("Market analysis: {symbol} / {}m", interval.minutes());
     println!("source: Kraken public REST only");

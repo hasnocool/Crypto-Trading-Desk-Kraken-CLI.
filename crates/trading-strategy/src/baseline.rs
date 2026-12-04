@@ -39,6 +39,8 @@ pub struct StrategyConfig {
     pub breakout_volume_multiple: Decimal,
     pub candidate_ttl_ms: i64,
     pub max_snapshot_age_ms: i64,
+    pub bar_interval_ms: i64,
+    pub max_bar_age_intervals: u16,
 }
 impl Default for StrategyConfig {
     fn default() -> Self {
@@ -49,6 +51,7 @@ impl Default for StrategyConfig {
             reward_risk_multiple: Decimal::new(2, 0).unwrap_or(Decimal::zero()),
             breakout_volume_multiple: Decimal::new(15, 1).unwrap_or(Decimal::zero()),
             candidate_ttl_ms: 60_000, max_snapshot_age_ms: 15_000,
+            bar_interval_ms: 60_000, max_bar_age_intervals: 2,
         }
     }
 }
@@ -78,7 +81,7 @@ pub struct StrategyEvaluation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StrategyError {
     InvalidSnapshot, SnapshotNotFresh, SnapshotNotValid, SnapshotMissingLastPrice,
-    SnapshotBeforeLatestBar, InvalidConfiguration, CandidateConstructionFailed,
+    SnapshotBeforeLatestBar, BarsNotFresh, InvalidConfiguration, CandidateConstructionFailed,
     Indicator(IndicatorError),
 }
 impl From<IndicatorError> for StrategyError {
@@ -110,6 +113,7 @@ fn validate_context(
     validate_bars(bars)?;
     snapshot.validate().map_err(|_| StrategyError::InvalidSnapshot)?;
     if now_ms < 0 || config.candidate_ttl_ms <= 0 || config.max_snapshot_age_ms <= 0
+        || config.bar_interval_ms <= 0 || config.max_bar_age_intervals == 0
         || !config.stop_atr_multiplier.is_positive() || !config.reward_risk_multiple.is_positive()
         || !config.breakout_volume_multiple.is_positive()
         || config.fast_ema_period == 0 || config.slow_ema_period <= config.fast_ema_period
@@ -126,6 +130,16 @@ fn validate_context(
     }
     if snapshot.observed_at_ms < latest(bars)?.timestamp_ms {
         return Err(StrategyError::SnapshotBeforeLatestBar);
+    }
+    let latest_bar_time = latest(bars)?.timestamp_ms;
+    if now_ms < latest_bar_time {
+        return Err(StrategyError::BarsNotFresh);
+    }
+    let maximum_bar_age = config.bar_interval_ms
+        .checked_mul(i64::from(config.max_bar_age_intervals))
+        .ok_or(StrategyError::InvalidConfiguration)?;
+    if now_ms.saturating_sub(latest_bar_time) > maximum_bar_age {
+        return Err(StrategyError::BarsNotFresh);
     }
     if !snapshot.last.is_some_and(Decimal::is_positive) {
         return Err(StrategyError::SnapshotMissingLastPrice);
