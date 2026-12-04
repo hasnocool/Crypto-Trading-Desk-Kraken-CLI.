@@ -38,8 +38,8 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [x] Parse REST strings and WebSocket JSON numeric tokens into exact Decimal values.
 - [x] Add shared asynchronous public REST request pacing with a conservative 1.1-second cadence.
 - [x] Add request timeout, bounded response size and typed HTTP/API/rate-limit errors.
-- [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing.
-- [x] Add bounded reconnect-delay guidance; application layer owns reconnect and resubscribe.
+- [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing, preserving Kraken's RFC3339 source timestamp.
+- [x] Add a 12-second connection timeout and client ping every 45 seconds; application layer owns reconnect and resubscribe.
 - [x] Add CLI commands for pair catalogue, ticker, OHLC and order-book reads.
 - [x] Add parser fixtures and an HTTP mock test asserting no API-Key/API-Sign headers.
 - [x] Document public-only data access and the separately authenticated future execution boundary.
@@ -49,9 +49,9 @@ This file is the implementation queue and milestone-status source of truth. Keep
 - [ ] Run cargo fmt, cargo test, Clippy and scripts/ci.sh on a Rust-enabled host.
 - [ ] Regenerate and commit Cargo.lock from the resolved dependency graph.
 - [ ] Verify public REST endpoints from a network-enabled host against current Kraken responses.
-- [ ] Verify WebSocket v2 subscription, snapshots, updates, heartbeat handling and reconnect/resubscribe against Kraken.
+- [ ] Verify WebSocket v2 subscription, snapshots, updates, client keepalive ping, heartbeat handling and reconnect/resubscribe against Kraken.
 - [ ] Add application-service freshness policy and stale-data rejection before strategy use.
-- [ ] Add tests for HTTP 429, non-success status, invalid JSON, oversized payload and WebSocket disconnect.
+- [ ] Add tests for HTTP 429, non-success status, invalid JSON, streamed oversized payload and WebSocket disconnect.
 - [ ] Ensure the application creates one shared REST client per process and reuses it across tasks.
 
 ## Milestone 2 — Deterministic analytics and strategy baselines

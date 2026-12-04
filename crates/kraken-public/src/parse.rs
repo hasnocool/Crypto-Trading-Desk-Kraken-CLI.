@@ -292,6 +292,7 @@ mod tests {
         let update = parse_websocket_ticker(&message, 500)
             .expect("valid ws message").expect("ticker update");
         assert_eq!(update.event_kind, TickerEventKind::Snapshot);
+        assert_eq!(update.source_timestamp.as_deref(), Some("2026-12-04T00:00:00.000000Z"));
         assert_eq!(update.bid.expect("bid").to_string(), "100.125");
         assert_eq!(update.ask.expect("ask").to_string(), "100.25");
     }

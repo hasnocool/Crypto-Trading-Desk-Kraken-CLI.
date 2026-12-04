@@ -3,7 +3,7 @@
 **Repository:** `hasnocool/Crypto-Trading-Desk-Kraken-CLI.`  
 **Plan date:** 2026-12-04  
 **Implementation branch:** `feat/milestone-1-kraken-public-data`  
-**Review:** [Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1)  
+**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2)  
 **Status:** Milestone 0 scaffold established; Milestone 1 public-market-data scaffold committed; Rust, lockfile and live endpoint verification pending  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
