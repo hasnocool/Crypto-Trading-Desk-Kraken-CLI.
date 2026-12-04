@@ -6,17 +6,9 @@
 use std::io::{Error, ErrorKind};
 use std::process::ExitCode;
 use std::str::FromStr;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue};
-use tokio::io::AsyncReadExt;
-use trading_analytics::OhlcvBar;
-use trading_backtest::{
-    BacktestConfig, ExecutionModel, FrozenDataset, MAX_CSV_BYTES, parse_ohlcv_csv,
-    render_report_text, run_backtest,
-};
-use trading_domain::{Decimal, ExecutionMode, InstrumentId, Venue};
-use trading_strategy::{BaselineStrategy, StrategyConfig, StrategyError, evaluate_baseline};
+use trading_domain::ExecutionMode;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -47,7 +39,6 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
             println!("order execution: not implemented");
         }
         Some("market") => market_command(&args[1..]).await?,
-        Some("backtest") => backtest_command(&args[1..]).await?,
         Some("help") | None => print_help(),
         Some(other) => {
             return Err(
@@ -105,21 +96,6 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
             println!("low_24h: {}", ticker.low_24h);
             println!("received_at_ms: {}", ticker.received_at_ms);
         }
-        Some("analyze") => {
-            let pair = args.get(1).ok_or_else(|| {
-                Error::new(
-                    ErrorKind::InvalidInput,
-                    "usage: desk market analyze BTC/USD 60",
-                )
-            })?;
-            let raw_interval = args.get(2).ok_or_else(|| {
-                Error::new(
-                    ErrorKind::InvalidInput,
-                    "usage: desk market analyze BTC/USD 60",
-                )
-            })?;
-            market_analyze(&client, pair, raw_interval).await?;
-        }
         Some("ohlc") => {
             let pair = args.get(1).ok_or_else(|| {
                 Error::new(ErrorKind::InvalidInput, "usage: desk market ohlc XBTUSD 60")
@@ -171,273 +147,11 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
         _ => {
             return Err(Error::new(
                 ErrorKind::InvalidInput,
-                "usage: desk market <instruments|pairs|ticker|analyze|ohlc|depth> ...",
+                "usage: desk market <instruments|pairs|ticker|ohlc|depth> ...",
             )
             .into());
         }
     }
-    Ok(())
-}
-
-async fn backtest_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    if args.len() < 9 || args.len() > 12 {
-        return Err(Error::new(
-            ErrorKind::InvalidInput,
-            "usage: desk backtest <csv> <BASE/QUOTE> <interval-ms> <trend|mean-reversion|breakout|no-trade> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps> [position-notional] [starting-cash] [report-path]",
-        ).into());
-    }
-
-    let path = &args[0];
-    let (base, quote) = args[1]
-        .split_once('/')
-        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "symbol must use BASE/QUOTE"))?;
-    let base = base.trim().to_ascii_uppercase();
-    let quote = quote.trim().to_ascii_uppercase();
-    if base.is_empty() || quote.is_empty() || base.contains('/') || quote.contains('/') {
-        return Err(Error::new(ErrorKind::InvalidInput, "invalid BASE/QUOTE symbol").into());
-    }
-    let symbol = format!("{base}/{quote}");
-    let interval_ms = args[2].parse::<i64>()?;
-    if interval_ms <= 0 {
-        return Err(Error::new(ErrorKind::InvalidInput, "interval-ms must be positive").into());
-    }
-    let strategy = match args[3].as_str() {
-        "trend" | "trend-following" => BaselineStrategy::TrendFollowing,
-        "mean-reversion" => BaselineStrategy::MeanReversion,
-        "breakout" => BaselineStrategy::Breakout,
-        "no-trade" => BaselineStrategy::NoTrade,
-        _ => return Err(Error::new(ErrorKind::InvalidInput, "unknown baseline strategy").into()),
-    };
-
-    // Bound the asynchronous file read before allocating an unbounded buffer.
-    let file = tokio::fs::File::open(path).await?;
-    let mut bounded = file.take(u64::try_from(MAX_CSV_BYTES).unwrap_or(33_554_432) + 1);
-    let mut bytes = Vec::with_capacity(1024 * 1024);
-    bounded.read_to_end(&mut bytes).await?;
-    if bytes.len() > MAX_CSV_BYTES {
-        return Err(Error::new(ErrorKind::InvalidData, "CSV exceeds the 32 MiB limit").into());
-    }
-    let instrument = InstrumentId::new(Venue::Kraken, symbol, base, quote)
-        .map_err(|_| Error::new(ErrorKind::InvalidInput, "invalid Kraken Spot instrument"))?;
-
-    let parse_decimal = |index: usize, fallback: &str, label: &str| -> Result<Decimal, Error> {
-        let raw = args.get(index).map(String::as_str).unwrap_or(fallback);
-        Decimal::from_str(raw)
-            .map_err(|_| Error::new(ErrorKind::InvalidInput, format!("invalid {label} decimal")))
-    };
-    let mut strategy_config = StrategyConfig::default();
-    strategy_config.bar_interval_ms = interval_ms;
-    let config = BacktestConfig {
-        strategy,
-        strategy_config,
-        starting_cash: parse_decimal(10, "10000", "starting cash")?,
-        position_notional: parse_decimal(9, "100", "position notional")?,
-        minimum_notional: Decimal::from_str("5").map_err(|_| {
-            Error::new(ErrorKind::InvalidInput, "invalid built-in minimum notional")
-        })?,
-        execution: ExecutionModel {
-            tick_size: parse_decimal(4, "0", "tick size")?,
-            fee_bps: args[5].parse::<u16>()?,
-            half_spread_bps: args[6].parse::<u16>()?,
-            slippage_bps: args[7].parse::<u16>()?,
-            max_participation_bps: args[8].parse::<u16>()?,
-        },
-    };
-
-    // CSV parsing, canonical hashing and replay are CPU work; move all of
-    // them off Tokio's async worker after the bounded asynchronous file read.
-    let report = tokio::task::spawn_blocking(move || {
-        let csv = std::str::from_utf8(&bytes).map_err(|error| error.to_string())?;
-        let bars = parse_ohlcv_csv(csv).map_err(|error| format!("invalid OHLCV CSV: {error:?}"))?;
-        let dataset = FrozenDataset::freeze("local-csv-import-v1", instrument, interval_ms, bars)
-            .map_err(|error| format!("dataset validation failed: {error:?}"))?;
-        run_backtest(&dataset, config).map_err(|error| format!("backtest failed: {error:?}"))
-    })
-    .await?
-    .map_err(|message| Error::new(ErrorKind::InvalidData, message))?;
-    if let Some(output_path) = args.get(11) {
-        tokio::fs::write(output_path, render_report_text(&report)).await?;
-        println!("report export: {output_path}");
-    }
-    println!("Historical backtest — research only");
-    println!("dataset: {}", report.dataset.dataset_id());
-    println!("sha256: {}", report.dataset.sha256());
-    println!("instrument: {}", report.dataset.instrument().symbol());
-    println!("bars: {}", report.dataset.bar_count());
-    println!(
-        "window: {} .. {}",
-        report.evaluation_start_ms, report.evaluation_end_ms
-    );
-    println!(
-        "strategy: {} v{}",
-        report.strategy_id, report.strategy_version
-    );
-    println!(
-        "execution assumptions: fee={} bps/side, half-spread={} bps/side, slippage={} bps/side, participation={} bps, tick={}",
-        report.execution.fee_bps,
-        report.execution.half_spread_bps,
-        report.execution.slippage_bps,
-        report.execution.max_participation_bps,
-        report.execution.tick_size,
-    );
-    println!("completed trades: {}", report.metrics.completed_trades);
-    println!("unfilled orders: {}", report.metrics.unfilled_orders);
-    println!("partial entries: {}", report.metrics.partial_entry_fills);
-    println!("fees paid: {}", report.metrics.fees_paid);
-    println!("realized net P&L: {}", report.metrics.realized_net_pnl);
-    println!(
-        "buy-and-hold benchmark P&L: {}",
-        report.metrics.buy_and_hold_net_pnl
-    );
-    println!("marked total P&L: {}", report.metrics.total_net_pnl);
-    println!("return: {} bps", report.metrics.total_return_bps);
-    println!("maximum drawdown: {} bps", report.metrics.max_drawdown_bps);
-    println!("final cash: {}", report.metrics.final_cash);
-    println!("final marked equity: {}", report.metrics.final_equity);
-    if let Some(position) = report.open_position {
-        println!(
-            "open position: {} remaining at {}; pending exit: {:?}",
-            position.remaining_quantity, position.average_entry_price, position.pending_exit,
-        );
-    }
-    println!("experiment id: {}", report.experiment_id);
-    println!("No live Kraken routes or order execution are used.");
-    println!("OHLC bar fills are approximations; they are not exchange trade or queue evidence.");
-    Ok(())
-}
-
-async fn market_analyze(
-    client: &KrakenPublicClient,
-    pair: &str,
-    raw_interval: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let interval = OhlcInterval::from_str(raw_interval)
-        .map_err(|message| Error::new(ErrorKind::InvalidInput, message))?;
-    let (base, quote) = pair.split_once('/').ok_or_else(|| {
-        Error::new(
-            ErrorKind::InvalidInput,
-            "analysis symbol must use BASE/QUOTE, for example BTC/USD",
-        )
-    })?;
-    if base.is_empty() || quote.is_empty() || quote.contains('/') {
-        return Err(Error::new(ErrorKind::InvalidInput, "invalid BASE/QUOTE symbol").into());
-    }
-
-    let base = base.trim().to_ascii_uppercase();
-    let quote = quote.trim().to_ascii_uppercase();
-    let symbol = format!("{base}/{quote}");
-
-    // One fresh public ticker plus completed public OHLC candles. Both calls
-    // use the same shared rate limiter and no authenticated route.
-    // Fetch completed candles first, then take the ticker snapshot. This
-    // prevents a candle closing between the two calls from appearing newer
-    // than the snapshot that will anchor the strategy candidate.
-    let ohlc = client.ohlc(&symbol, interval).await?;
-    let ticker = client.ticker(&symbol).await?;
-    let interval_seconds = i64::from(interval.minutes())
-        .checked_mul(60)
-        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval overflow"))?;
-
-    let bars = ohlc
-        .candles
-        .iter()
-        .filter(|candle| !candle.is_current_interval)
-        .map(|candle| {
-            let close_seconds = candle
-                .open_time_seconds
-                .checked_add(interval_seconds)
-                .ok_or_else(|| {
-                    Error::new(ErrorKind::InvalidData, "candle close timestamp overflow")
-                })?;
-            let timestamp_ms = close_seconds
-                .checked_mul(1_000)
-                .ok_or_else(|| Error::new(ErrorKind::InvalidData, "candle timestamp overflow"))?;
-            OhlcvBar::new(
-                timestamp_ms,
-                candle.open,
-                candle.high,
-                candle.low,
-                candle.close,
-                candle.volume,
-            )
-            .map_err(|error| {
-                Error::new(
-                    ErrorKind::InvalidData,
-                    format!("invalid OHLCV candle: {error:?}"),
-                )
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let instrument = InstrumentId::new(Venue::Kraken, symbol.clone(), base, quote)
-        .map_err(|_| Error::new(ErrorKind::InvalidInput, "invalid Kraken instrument symbol"))?;
-    let snapshot_id = format!(
-        "kraken-public-ticker:{}:{}",
-        ticker.pair_key, ticker.received_at_ms
-    );
-    let snapshot = ticker.to_market_snapshot(instrument, snapshot_id);
-    snapshot.validate().map_err(|error| {
-        Error::new(
-            ErrorKind::InvalidData,
-            format!("invalid market snapshot: {error:?}"),
-        )
-    })?;
-
-    let now_ms = i64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock is before Unix epoch"))?
-            .as_millis(),
-    )
-    .map_err(|_| Error::new(ErrorKind::InvalidData, "system clock timestamp overflow"))?;
-    let mut config = StrategyConfig::default();
-    config.bar_interval_ms = interval_seconds
-        .checked_mul(1_000)
-        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "interval milliseconds overflow"))?;
-
-    println!("Market analysis: {symbol} / {}m", interval.minutes());
-    println!("source: Kraken public REST only");
-    println!("REST pair: {}", ticker.pair_key);
-    println!("snapshot: {}", snapshot.snapshot_id);
-    println!("ticker receive time (UTC ms): {now_ms}");
-    println!("completed OHLCV bars: {}", bars.len());
-    println!("last price: {}", ticker.last);
-    println!();
-
-    for strategy in BaselineStrategy::ALL {
-        match evaluate_baseline(strategy, &bars, &snapshot, now_ms, config) {
-            Ok(result) => {
-                println!(
-                    "{} v{}: {:?}",
-                    result.strategy_id, result.strategy_version, result.signal
-                );
-                for reason in &result.reasons {
-                    println!("  - {reason}");
-                }
-                if let Some(candidate) = result.candidate {
-                    println!("  candidate_id: {}", candidate.candidate_id.as_str());
-                    println!("  snapshot_id: {}", candidate.snapshot_id);
-                    println!("  entry: {}", candidate.entry);
-                    println!("  stop: {}", candidate.stop);
-                    println!("  target: {}", candidate.target);
-                    println!("  expires_at_ms: {}", candidate.expires_at_ms);
-                }
-            }
-            Err(StrategyError::Indicator(trading_analytics::IndicatorError::InsufficientData)) => {
-                println!("{}: insufficient completed history", strategy.id());
-            }
-            Err(error) => {
-                return Err(Error::new(
-                    ErrorKind::InvalidData,
-                    format!("{} evaluation failed: {error:?}", strategy.id()),
-                )
-                .into());
-            }
-        }
-        println!();
-    }
-
-    println!("Research output only. Candidates are not orders or execution approvals.");
     Ok(())
 }
 
@@ -451,15 +165,8 @@ fn print_help() {
     println!("  desk market instruments");
     println!("  desk market pairs");
     println!("  desk market ticker XBTUSD");
-    println!("  desk market analyze BTC/USD 60");
     println!("  desk market ohlc XBTUSD 60");
     println!("  desk market depth XBTUSD 10");
-    println!(
-        "  desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps> [notional] [cash]"
-    );
     println!("All market commands use the unauthenticated public Kraken Spot API.");
     println!("No authenticated route or live trading command exists in this build.");
-    println!(
-        "Analyze uses public ticker + completed OHLC candles and emits research-only candidates."
-    );
 }
