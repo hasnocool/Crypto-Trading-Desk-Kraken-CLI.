@@ -4,50 +4,61 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 ## Current status
 
-- Current milestone: 0 — Project foundation and contracts
-- Status: In progress
-- Repository mode: foundation only
+- Current milestone: 1 — Read-only Kraken market data
+- Status: Public adapter scaffold committed to feat/milestone-1-kraken-public-data; verification pending
 - Runtime trading capability: none
-- Validation status: not run in this environment; confirm Rust toolchain availability on the developer host
+- Authentication: no API key or private route is used for market data
+- Validation status: not run; this environment has no cargo, rustc or rustfmt
+- Lockfile status: Cargo.lock must be regenerated on a Rust-enabled host after resolving new workspace dependencies
 
 ## Milestone 0 — Project foundation and contracts
 
-### Completed in this branch
+### Completed in branch history
 
-- [x] Preserve the project plan and repository overview.
-- [x] Create a Rust 2024 workspace with minimal dependency surface.
-- [x] Add the first domain-contract crate and a small operator CLI.
-- [x] Define safe execution-mode and paper-order authorization contracts.
-- [x] Document architecture and trust boundaries.
-- [x] Add explicit security constraints and coding-agent instructions.
-- [x] Add local formatting, lint, test, and CI scripts.
-- [x] Add default configuration with research-only mode.
+- [x] Create a Rust 2024 workspace and trading-domain contract crate.
+- [x] Define exact decimal, instrument, market snapshot, candidate and paper-only authorization contracts.
+- [x] Document architecture, security boundaries and ADRs.
+- [x] Add a local operator CLI and local verification scripts.
 
-### Remaining before Milestone 0 can be marked complete
+### Remaining verification gates
 
-- [ ] Run rustup/toolchain installation on the development host if required.
 - [ ] Run cargo fmt --all -- --check.
 - [ ] Run cargo test --workspace.
 - [ ] Run cargo clippy --workspace --all-targets -- -D warnings.
-- [ ] Run scripts/ci.sh and record exact results.
-- [ ] Review workspace/contracts against PROJECT_PLAN.md and resolve any mismatch.
+- [ ] Refresh and commit Cargo.lock after dependency resolution.
+- [ ] Review domain contracts against PROJECT_PLAN.md.
 
-## Milestone 1 — Read-only Kraken market data
+## Milestone 1 — Read-only Kraken public market data
 
-- [ ] Pin and verify a supported Kraken CLI release and its command schemas.
-- [ ] Implement an async process adapter with JSON-only output parsing.
-- [ ] Add a public-read command allow-list for ticker, OHLC, order book, and instrument metadata.
-- [ ] Add typed CLI error categories, timeouts, cancellation, bounded output, and safe retry rules.
-- [ ] Add fixture-based adapter contract tests and fake process tests.
-- [ ] Add data freshness, timestamp, and quality validation.
-- [ ] Add the initial market explorer API/dashboard read model.
-- [ ] Prove no account credentials are needed or read by research mode.
+### Implemented in this branch; verification pending
+
+- [x] Add kraken-public with a public-only asynchronous REST client.
+- [x] Use only public /0/public routes for AssetPairs, Ticker, OHLC and Depth.
+- [x] Normalize BTC REST pair aliases to Kraken's XBT convention.
+- [x] Parse REST strings and WebSocket JSON numeric tokens into exact Decimal values.
+- [x] Add shared asynchronous public REST request pacing with a conservative 1.1-second cadence.
+- [x] Add request timeout, bounded response size and typed HTTP/API/rate-limit errors.
+- [x] Add public WebSocket v2 ticker subscribe and typed snapshot/update parsing.
+- [x] Add bounded reconnect-delay guidance; application layer owns reconnect and resubscribe.
+- [x] Add CLI commands for pair catalogue, ticker, OHLC and order-book reads.
+- [x] Add parser fixtures and an HTTP mock test asserting no API-Key/API-Sign headers.
+- [x] Document public-only data access and the separately authenticated future execution boundary.
+
+### Remaining before Milestone 1 can be marked complete
+
+- [ ] Run cargo fmt, cargo test, Clippy and scripts/ci.sh on a Rust-enabled host.
+- [ ] Regenerate and commit Cargo.lock from the resolved dependency graph.
+- [ ] Verify public REST endpoints from a network-enabled host against current Kraken responses.
+- [ ] Verify WebSocket v2 subscription, snapshots, updates, heartbeat handling and reconnect/resubscribe against Kraken.
+- [ ] Add application-service freshness policy and stale-data rejection before strategy use.
+- [ ] Add tests for HTTP 429, non-success status, invalid JSON, oversized payload and WebSocket disconnect.
+- [ ] Ensure the application creates one shared REST client per process and reuses it across tasks.
 
 ## Milestone 2 — Deterministic analytics and strategy baselines
 
 - [ ] Implement decimal-safe indicators and feature contracts.
-- [ ] Add formula, boundary, timestamp-alignment, and property tests.
-- [ ] Implement trend, mean-reversion, breakout, and no-trade baseline strategies.
+- [ ] Add formula, boundary, timestamp-alignment and property tests.
+- [ ] Implement trend, mean-reversion, breakout and no-trade baseline strategies.
 - [ ] Version strategy definitions and candidate output schemas.
 - [ ] Ensure all candidates refer to immutable market snapshot IDs.
 
@@ -55,26 +66,26 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 - [ ] Define frozen-dataset manifest and integrity hashes.
 - [ ] Implement chronological train/validation/test splits and event-driven replay.
-- [ ] Model venue fees, spread, slippage, tick sizes, partial fills, and unfilled orders.
-- [ ] Add walk-forward, sensitivity, and benchmark reports.
+- [ ] Model venue fees, spread, slippage, tick sizes, partial fills and unfilled orders.
+- [ ] Add walk-forward, sensitivity and benchmark reports.
 - [ ] Add leakage/look-ahead tests and reproducibility checks.
 
 ## Milestone 4 — Specialist AI research team
 
 - [ ] Define provider-neutral model interface and per-provider adapters.
 - [ ] Implement typed specialist-agent contracts and JSON schema validation.
-- [ ] Add bounded parallel orchestration, timeouts, cancellation, and budgets.
-- [ ] Store provider, model, prompt version, snapshot, tool use, latency, and cost provenance.
-- [ ] Ensure missing, invalid, or dissenting agent output cannot be interpreted as approval.
+- [ ] Add bounded parallel orchestration, timeouts, cancellation and budgets.
+- [ ] Store provider, model, prompt version, snapshot, tool use, latency and cost provenance.
+- [ ] Ensure missing, invalid or dissenting agent output cannot be interpreted as approval.
 - [ ] Add evaluation against frozen historical snapshots.
 
 ## Milestone 5 — Local paper portfolio and risk engine
 
 - [ ] Implement deterministic risk checks and explicit rejection reasons.
 - [ ] Implement local paper portfolio ledger and idempotent order lifecycle.
-- [ ] Add fee, spread, slippage, fill, partial-fill, stop, and target simulation.
-- [ ] Add risk property tests, duplicate-order tests, restart/recovery tests, and audit events.
-- [ ] Add portfolio, risk, pause, and kill dashboard views.
+- [ ] Add fee, spread, slippage, fill, partial-fill, stop and target simulation.
+- [ ] Add risk property tests, duplicate-order tests, restart/recovery tests and audit events.
+- [ ] Add portfolio, risk, pause and kill dashboard views.
 
 ## Milestone 6 — Kraken paper-workspace integration
 
@@ -88,21 +99,21 @@ This file is the implementation queue and milestone-status source of truth. Keep
 
 - [ ] Track timestamped forecasts and evaluate them by horizon.
 - [ ] Separate thesis quality from execution quality.
-- [ ] Add calibration, setup statistics, and post-trade evaluations.
-- [ ] Record model, strategy, and prompt versions plus experiment lineage.
+- [ ] Add calibration, setup statistics and post-trade evaluations.
+- [ ] Record model, strategy and prompt versions plus experiment lineage.
 - [ ] Require minimum forward paper evidence and benchmark comparison before considering promotion.
 
 ## Milestone 8 — Release hardening
 
-- [ ] Complete dependency, security, and supply-chain review.
-- [ ] Add backup/restore, upgrade/rollback, and operational runbook.
-- [ ] Complete failure-mode, resource, and dashboard accessibility tests.
+- [ ] Complete dependency, security and supply-chain review.
+- [ ] Add backup/restore, upgrade/rollback and operational runbook.
+- [ ] Complete failure-mode, resource and dashboard accessibility tests.
 - [ ] Verify local packaging and clean install.
 - [ ] Publish limitations and validation evidence; do not promise returns.
 
 ## Explicitly out of scope
 
 - [ ] Live trading and live order placement.
-- [ ] Withdrawals, deposits, transfers, margin, leverage, and derivatives.
+- [ ] Withdrawals, deposits, transfers, margin, leverage and derivatives.
 - [ ] Wallet custody or private-key signing.
 - [ ] Autonomous modification of active strategy or risk parameters.
