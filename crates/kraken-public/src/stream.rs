@@ -105,6 +105,53 @@ fn valid_symbol(symbol: &str) -> bool {
         && quote.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
+/// Fetch the public WebSocket v2 instrument snapshot.
+///
+/// This channel supplies the authoritative v2 Spot pair symbols (for example
+/// BTC/USD); AssetPairs.wsname is a legacy WebSocket v1 name and is not used
+/// to infer these symbols. Tokenized assets are explicitly excluded.
+pub async fn fetch_instrument_catalogue() -> Result<Vec<crate::models::InstrumentPair>, KrakenPublicError> {
+    let (mut socket, _) = timeout(CONNECT_TIMEOUT, connect_async(PUBLIC_WS_V2_URL))
+        .await
+        .map_err(|_| KrakenPublicError::WebSocketConnectTimeout)??;
+
+    let request = json!({
+        "method": "subscribe",
+        "params": {
+            "channel": "instrument",
+            "execution_venue": "international",
+            "include_tokenized_assets": false,
+            "snapshot": true
+        },
+        "req_id": 2
+    });
+    socket.send(Message::Text(request.to_string().into())).await?;
+
+    timeout(CONNECT_TIMEOUT, async {
+        loop {
+            let Some(message) = socket.next().await else {
+                return Err(KrakenPublicError::WebSocketClosed);
+            };
+            match message? {
+                Message::Text(text) => {
+                    let value: Value = serde_json::from_str(text.as_ref())?;
+                    if let Some(pairs) = crate::parse::parse_instrument_catalogue(&value)? {
+                        return Ok(pairs);
+                    }
+                }
+                Message::Ping(payload) => {
+                    socket.send(Message::Pong(payload)).await?;
+                }
+                Message::Close(_) => return Err(KrakenPublicError::WebSocketClosed),
+                Message::Binary(_) | Message::Pong(_) => {}
+                _ => {}
+            }
+        }
+    })
+    .await
+    .map_err(|_| KrakenPublicError::WebSocketSnapshotTimeout)?
+}
+
 /// Exponential reconnect delay capped at 30 seconds. Caller should add jitter.
 pub fn recommended_reconnect_delay(attempt: u32) -> Duration {
     Duration::from_secs(1_u64 << attempt.min(5)).min(Duration::from_secs(30))

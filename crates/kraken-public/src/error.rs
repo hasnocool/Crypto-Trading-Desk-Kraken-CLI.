@@ -9,6 +9,10 @@ pub enum KrakenPublicError {
     WebSocket(#[from] tokio_tungstenite::tungstenite::Error),
     #[error("Timed out connecting to Kraken's public WebSocket")]
     WebSocketConnectTimeout,
+    #[error("Timed out waiting for Kraken's public WebSocket snapshot")]
+    WebSocketSnapshotTimeout,
+    #[error("Kraken's public WebSocket closed before the requested snapshot arrived")]
+    WebSocketClosed,
     #[error("Kraken returned HTTP status {0}")]
     HttpStatus(StatusCode),
     #[error("Kraken public API rate limit was reached")]

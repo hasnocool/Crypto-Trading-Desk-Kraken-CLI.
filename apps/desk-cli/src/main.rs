@@ -7,7 +7,7 @@ use std::io::{Error, ErrorKind};
 use std::process::ExitCode;
 use std::str::FromStr;
 
-use kraken_public::{KrakenPublicClient, OhlcInterval};
+use kraken_public::{KrakenPublicClient, OhlcInterval, fetch_instrument_catalogue};
 use trading_domain::ExecutionMode;
 
 #[tokio::main]
@@ -50,6 +50,16 @@ async fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
 async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let client = KrakenPublicClient::new()?;
     match args.first().map(String::as_str) {
+        Some("instruments") => {
+            let instruments = fetch_instrument_catalogue().await?;
+            let online = instruments.iter()
+                .filter(|pair| pair.status.as_deref() == Some("online"))
+                .collect::<Vec<_>>();
+            for pair in &online {
+                println!("{:12} {}/{}", pair.symbol, pair.base_asset, pair.quote_asset);
+            }
+            println!("{} online Kraken Spot v2 instruments", online.len());
+        }
         Some("pairs") => {
             let pairs = client.asset_pairs().await?;
             let online = pairs.iter()
@@ -112,7 +122,7 @@ async fn market_command(args: &[String]) -> Result<(), Box<dyn std::error::Error
             }
         }
         _ => return Err(Error::new(
-            ErrorKind::InvalidInput, "usage: desk market <pairs|ticker|ohlc|depth> ..."
+            ErrorKind::InvalidInput, "usage: desk market <instruments|pairs|ticker|ohlc|depth> ..."
         ).into()),
     }
     Ok(())
@@ -125,6 +135,7 @@ fn print_help() {
     println!("  desk version");
     println!("  desk mode");
     println!("  desk doctor");
+    println!("  desk market instruments");
     println!("  desk market pairs");
     println!("  desk market ticker XBTUSD");
     println!("  desk market ohlc XBTUSD 60");

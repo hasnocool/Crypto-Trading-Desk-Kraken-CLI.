@@ -15,8 +15,8 @@ mod stream;
 pub use client::{KrakenPublicClient, PublicClientConfig};
 pub use error::KrakenPublicError;
 pub use models::{
-    AssetPair, BookLevel, OhlcCandle, OhlcInterval, OhlcSnapshot, OrderBook, Ticker,
+    AssetPair, BookLevel, InstrumentPair, OhlcCandle, OhlcInterval, OhlcSnapshot, OrderBook, Ticker,
     TickerEventKind, TickerUpdate,
 };
 pub use rate_limit::recommended_public_request_interval;
-pub use stream::{KrakenTickerStream, recommended_reconnect_delay};
+pub use stream::{KrakenTickerStream, fetch_instrument_catalogue, recommended_reconnect_delay};

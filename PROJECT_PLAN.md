@@ -236,7 +236,7 @@ The Rust crate kraken-public implements these calls with async reqwest, exact de
 
 ### Pair names and catalogue
 
-Kraken REST aliases and WebSocket symbols differ. Use AssetPairs for REST pair_key and altname values; its wsname field is for legacy WebSocket v1 and is not the authoritative v2 symbol list. Kraken's public WebSocket v2 instrument channel provides the exact supported v2 symbols. The ticker client accepts configured v2 symbols; a typed instrument-channel catalogue helper remains a Milestone 1 follow-up. The CLI accepts BTC/USD and maps it to the legacy REST XBTUSD alias.
+Kraken REST aliases and WebSocket symbols differ. Use AssetPairs for REST pair_key and altname values; its wsname field is for legacy WebSocket v1 and is not the authoritative v2 symbol list. Kraken's public WebSocket v2 instrument channel provides the exact supported v2 symbols. The public adapter reads the instrument channel to enumerate and validate v2 symbols. The CLI accepts BTC/USD and maps it to the legacy REST XBTUSD alias.
 
 ### Public REST rate limits
 
@@ -702,9 +702,9 @@ Status: public REST/WebSocket adapter and CLI scaffold committed on feat/milesto
 
 Deliverables:
 - Public-only async Kraken Spot REST client for AssetPairs, Ticker, OHLC and Depth.
-- Public WebSocket v2 ticker snapshot/update stream with bounded subscriptions.
+- Public WebSocket v2 instrument catalogue and ticker snapshot/update stream with bounded subscriptions.
 - Exact decimal parsing, shared REST pacing, bounded request timeout/response size and typed errors.
-- CLI commands for pair catalogue, ticker, OHLC and depth.
+- CLI commands for v2 instrument catalogue, REST pair catalogue, ticker, OHLC and depth.
 - Documentation and tests proving public market data does not add API-Key/API-Sign headers.
 
 Exit criteria:

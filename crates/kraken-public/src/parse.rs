@@ -6,8 +6,8 @@ use trading_domain::Decimal;
 
 use crate::error::KrakenPublicError;
 use crate::models::{
-    AssetPair, BookLevel, OhlcCandle, OhlcSnapshot, OrderBook, Ticker, TickerEventKind,
-    TickerUpdate,
+    AssetPair, BookLevel, InstrumentPair, OhlcCandle, OhlcSnapshot, OrderBook, Ticker,
+    TickerEventKind, TickerUpdate,
 };
 
 pub(crate) fn unix_time_millis() -> i64 {
@@ -75,6 +75,62 @@ pub(crate) fn parse_asset_pairs(result: &Value) -> Result<Vec<AssetPair>, Kraken
     }
 
     Ok(pairs)
+}
+
+pub(crate) fn parse_instrument_catalogue(
+    message: &Value,
+) -> Result<Option<Vec<InstrumentPair>>, KrakenPublicError> {
+    if message.get("success").and_then(Value::as_bool) == Some(false) {
+        let error = message.get("error").and_then(Value::as_str)
+            .unwrap_or("Kraken rejected the public instrument subscription");
+        return Err(KrakenPublicError::Api(vec![error.to_owned()]));
+    }
+    if message.get("channel").and_then(Value::as_str) != Some("instrument")
+        || message.get("type").and_then(Value::as_str) != Some("snapshot")
+    {
+        return Ok(None);
+    }
+
+    let data = message.get("data")
+        .ok_or(KrakenPublicError::InvalidResponse("instrument snapshot has no data object"))?;
+    let pairs = data.get("pairs").and_then(Value::as_array)
+        .ok_or(KrakenPublicError::InvalidResponse("instrument snapshot has no pairs array"))?;
+
+    let parsed = pairs.iter().map(|pair| {
+        let symbol = pair.get("symbol").and_then(Value::as_str)
+            .ok_or(KrakenPublicError::InvalidResponse("instrument symbol missing"))?;
+        let base_asset = pair.get("base").and_then(Value::as_str)
+            .ok_or(KrakenPublicError::InvalidResponse("instrument base asset missing"))?;
+        let quote_asset = pair.get("quote").and_then(Value::as_str)
+            .ok_or(KrakenPublicError::InvalidResponse("instrument quote asset missing"))?;
+
+        let precision = |field: &'static str| -> Result<Option<u32>, KrakenPublicError> {
+            match pair.get(field) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => {
+                    let raw = value.as_u64()
+                        .ok_or(KrakenPublicError::InvalidResponse("instrument precision is invalid"))?;
+                    Ok(Some(u32::try_from(raw)
+                        .map_err(|_| KrakenPublicError::InvalidResponse("instrument precision out of range"))?))
+                }
+            }
+        };
+
+        Ok(InstrumentPair {
+            symbol: symbol.to_owned(),
+            base_asset: base_asset.to_owned(),
+            quote_asset: quote_asset.to_owned(),
+            status: pair.get("status").and_then(Value::as_str).map(ToOwned::to_owned),
+            price_precision: precision("price_precision")?,
+            quantity_precision: precision("qty_precision")?,
+            price_increment: optional_decimal(pair, "price_increment")?,
+            quantity_increment: optional_decimal(pair, "qty_increment")?,
+            minimum_quantity: optional_decimal(pair, "qty_min")?,
+            minimum_cost: optional_decimal(pair, "cost_min")?,
+        })
+    }).collect::<Result<Vec<_>, KrakenPublicError>>()?;
+
+    Ok(Some(parsed))
 }
 
 pub(crate) fn parse_ticker(result: &Value, received_at_ms: i64) -> Result<Ticker, KrakenPublicError> {
@@ -215,6 +271,37 @@ mod tests {
     use serde_json::json;
     use super::{parse_asset_pairs, parse_ohlc, parse_order_book, parse_ticker, parse_websocket_ticker};
     use crate::models::TickerEventKind;
+
+    #[test]
+    fn parses_public_instrument_v2_snapshot() {
+        let message = json!({
+            "channel": "instrument",
+            "type": "snapshot",
+            "data": {
+                "assets": [],
+                "pairs": [{
+                    "symbol": "BTC/USD",
+                    "base": "BTC",
+                    "quote": "USD",
+                    "status": "online",
+                    "price_precision": 1,
+                    "qty_precision": 8,
+                    "price_increment": 0.1,
+                    "qty_increment": 0.00000001,
+                    "qty_min": 0.00005,
+                    "cost_min": 0.5
+                }]
+            }
+        });
+        let catalogue = super::parse_instrument_catalogue(&message)
+            .expect("instrument snapshot valid")
+            .expect("instrument snapshot message");
+        assert_eq!(catalogue.len(), 1);
+        assert_eq!(catalogue[0].symbol, "BTC/USD");
+        assert_eq!(catalogue[0].base_asset, "BTC");
+        assert_eq!(catalogue[0].price_increment.expect("price increment").to_string(), "0.1");
+        assert_eq!(catalogue[0].minimum_quantity.expect("minimum quantity").to_string(), "0.00005");
+    }
 
     #[test]
     fn parses_ticker_decimal_strings_exactly() {

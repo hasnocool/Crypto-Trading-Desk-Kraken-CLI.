@@ -63,6 +63,22 @@ pub struct AssetPair {
     pub status: Option<String>,
 }
 
+/// A currently listed Kraken Spot pair as advertised by the public WebSocket v2
+/// instrument channel. This is the authoritative v2 subscription symbol.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstrumentPair {
+    pub symbol: String,
+    pub base_asset: String,
+    pub quote_asset: String,
+    pub status: Option<String>,
+    pub price_precision: Option<u32>,
+    pub quantity_precision: Option<u32>,
+    pub price_increment: Option<Decimal>,
+    pub quantity_increment: Option<Decimal>,
+    pub minimum_quantity: Option<Decimal>,
+    pub minimum_cost: Option<Decimal>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Ticker {
     pub pair_key: String,
