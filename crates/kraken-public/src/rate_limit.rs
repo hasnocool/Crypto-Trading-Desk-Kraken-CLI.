@@ -53,13 +53,19 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_callers_receive_spaced_slots() {
-        let limiter = PublicRateLimiter::new(Duration::from_millis(10));
+        let limiter = std::sync::Arc::new(PublicRateLimiter::new(Duration::from_millis(10)));
         let started = Instant::now();
-        let first = limiter.acquire();
-        let second = limiter.acquire();
-        let third = limiter.acquire();
-        let (first, second, third) = tokio::join!(first, second, third);
-        drop((first, second, third));
+
+        let run_slot = |limiter: std::sync::Arc<PublicRateLimiter>| async move {
+            let permit = limiter.acquire().await;
+            drop(permit);
+        };
+
+        let first = run_slot(limiter.clone());
+        let second = run_slot(limiter.clone());
+        let third = run_slot(limiter.clone());
+        tokio::join!(first, second, third);
+
         assert!(started.elapsed() >= Duration::from_millis(20));
     }
 }
