@@ -2,7 +2,7 @@
 
 A local-first, Rust-based cryptocurrency research and paper-trading workstation built around Kraken's public market-data API and a coordinated team of specialist AI research agents.
 
-**Project status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds are on stacked feature branches. Rust compilation, test execution, lockfile generation, live Kraken verification and provider contract test execution remain pending.
+**Project status:** Milestone 1 public market data and Milestone 2 analytics/strategy scaffolds are on stacked feature branches. Rust compilation, tests, lockfile generation and live Kraken verification remain pending.
 
 ## Start here
 
@@ -21,9 +21,10 @@ The workspace includes:
 
 - trading-analytics: exact-decimal SMA, EMA, Wilder RSI, MACD, Wilder ATR, rolling VWAP, rolling return volatility and Bollinger bands.
 - trading-strategy: versioned trend-following, mean-reversion, breakout and no-trade baselines.
-- `desk market analyze BTC/USD 60`: reads a public ticker plus completed public OHLC candles and prints research-only signals/candidates.
+- desk market analyze BTC/USD 60
+- desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps>: replays a local frozen OHLCV CSV (no network access) and prints a simulated, research-only report.
 
-Indicator calculations use an explicit maximum 12-decimal output scale (trailing zeros are normalized away) and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
+Indicator calculations use an explicit 12-decimal output scale and half-away-from-zero rounding. Candidate outputs preserve the input snapshot ID and cannot authorize or submit orders. Baseline rules are research controls, not optimized strategies.
 
 See docs/STRATEGY_BASELINES.md for formulas, thresholds, output contracts and limitations.
 
@@ -54,10 +55,6 @@ Authenticated Kraken routes are not used for research, public market data, backt
 
 - trading-domain — exact decimal primitives and typed domain contracts.
 - kraken-public — unauthenticated Kraken Spot REST and public WebSocket market data.
-- trading-analytics — exact-decimal OHLCV indicators.
-- trading-strategy — deterministic research-only baseline strategies.
-- trading-backtest — frozen datasets and historical replay.
-- trading-agents — provider-neutral specialist research and frozen evaluation.
 - desk-cli — local operator commands.
 
 ## Milestone 3 — historical backtesting and replay
@@ -74,17 +71,7 @@ The new local-only command is:
 desk backtest <csv> <BASE/QUOTE> <interval-ms> <strategy> <tick-size> <fee-bps> <half-spread-bps> <slippage-bps> <participation-bps> [position-notional] [starting-cash] [report-path]
 ```
 
-M1, M2, M3 and M4 remain unverified until Rust checks and evidence gates are run. Durable agent storage, agent UI/report visualization, database, dashboard, paper executor and live trading have not been implemented.
-
-## Milestone 4 — specialist research agents
-
-Implementation branch: `feat/milestone-4-specialist-research-agents` · [Draft PR #5](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/5).
-
-The new `trading-agents` crate adds typed snapshot-scoped specialist roles, strict JSON output validation, allow-listed evidence references, bounded async orchestration, per-call/session timeouts, token/cost preflight, provider/model/prompt provenance and frozen research-set evaluation. Fake HTTP tests now cover Gemini and local llama.cpp request/response contracts, status errors, response limits and redirects; they still need to be run with Cargo.
-
-Providers currently include Gemini's Interactions API (`store: false`) and a loopback-only llama.cpp OpenAI-compatible endpoint. No model tools are supplied or executed; Gemini explicitly selects `tool_choice: none`. A returned function/tool call is rejected. A specialist cannot create a trade candidate, modify strategy/risk settings, approve an order, or access Kraken account routes. Failed requests with unknown provider billing are counted separately rather than silently reported as zero cost. Gemini responses must have `status=completed`; incomplete, failed, cancelled or continuing interactions never become valid research output. Known usage is retained even when the provider reports an incomplete result.
-
-Frozen evaluation keeps future-return labels out of model prompts and reports directional accuracy, coverage, confidence gap and confusion matrices. It is a research tool, not a strategy-promotion or profitability guarantee. See docs/AGENT_RUNTIME.md and ADR-0005.
+M1, M2 and M3 remain unverified until Rust checks and evidence gates are run. Agent runtime, database, dashboard, paper executor and live trading have not been implemented.
 
 ## Local development
 
