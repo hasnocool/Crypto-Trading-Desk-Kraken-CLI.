@@ -5,7 +5,7 @@ This file is the implementation queue and milestone-status source of truth. Keep
 ## Current status
 
 - Current milestone: 4 — Specialist AI research team
-- Status: Milestones 1–3 remain unverified; Milestone 4 implementation scaffold committed to feat/milestone-4-specialist-research-agents (Draft PR #5 pending)
+- Status: Milestones 1–3 remain unverified; Milestone 4 implementation scaffold committed to feat/milestone-4-specialist-research-agents (Draft PR #5 open)
 - Runtime trading capability: none
 - Authentication: no API key or private route is used for market data
 - Validation status: not run; this environment has no cargo, rustc or rustfmt

@@ -3,7 +3,7 @@
 **Repository:** `hasnocool/Crypto-Trading-Desk-Kraken-CLI.`  
 **Plan date:** 2026-12-04  
 **Implementation branch:** `feat/milestone-4-specialist-research-agents`  
-**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2) · [Milestone 2 Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3) · [Milestone 3 Draft PR #4](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/4)  
+**Review:** [Milestone 0 Draft PR #1](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/1) · [Milestone 1 Draft PR #2](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/2) · [Milestone 2 Draft PR #3](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/3) · [Milestone 3 Draft PR #4](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/4) · [Milestone 4 Draft PR #5](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/5)  
 **Status:** Milestones 1–3 and Milestone 4 specialist-agent scaffolds committed on stacked branches; Rust checks, lockfile generation, live Kraken verification and provider contract tests pending  
 **Initial release target:** Local-first, single-user, Kraken spot-market research and paper trading
 
@@ -760,7 +760,7 @@ Exit criteria:
 
 ### Milestone 4 — Specialist agent research team
 
-Implementation status: provider-neutral specialist research scaffold committed on `feat/milestone-4-specialist-research-agents`; Rust and provider-contract verification remain pending.
+Implementation status: provider-neutral specialist research scaffold committed on `feat/milestone-4-specialist-research-agents` ([Draft PR #5](https://github.com/hasnocool/Crypto-Trading-Desk-Kraken-CLI./pull/5)); Rust and provider-contract verification remain pending.
 
 Deliverables:
 - Typed provider-neutral async interface with Gemini Interactions and loopback-only llama.cpp adapters.
