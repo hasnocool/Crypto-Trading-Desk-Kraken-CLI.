@@ -1,0 +1,17 @@
+[package]
+name = "desk-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "desk"
+path = "src/main.rs"
+
+[dependencies]
+trading-domain = { path = "../../crates/trading-domain" }
+
+[lints]
+workspace = true
