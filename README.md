@@ -120,6 +120,29 @@ The `trading-paper` crate adds exact-decimal risk sizing, an authorization capab
 
 No Rust build, test or Clippy success is claimed. Cargo.lock must be regenerated on a Rust-enabled host before verification.
 
+## Live Kraken spot paper trading
+
+`desk kraken paper` drives the official Kraken CLI's paper engine: simulated
+money at live public prices, no API key and no account required.
+
+```sh
+# Requires the Kraken CLI on PATH (verified with 0.5.1; see docs/COMPATIBILITY.md)
+cargo run -p desk-cli -- kraken paper init desk-live-1       # create a funded paper workspace
+cargo run -p desk-cli -- kraken paper buy desk-live-1 BTCUSD 0.001   # market buy at the live price
+cargo run -p desk-cli -- kraken paper sell desk-live-1 BTCUSD 0.0005 --type limit --price 60000  # resting limit
+cargo run -p desk-cli -- kraken paper status desk-live-1
+cargo run -p desk-cli -- kraken paper balance desk-live-1
+cargo run -p desk-cli -- kraken paper orders desk-live-1
+cargo run -p desk-cli -- kraken paper history desk-live-1
+cargo run -p desk-cli -- kraken paper cancel PAPER-00003
+cargo run -p desk-cli -- kraken paper reconcile desk-live-1 ./journal.jsonl  # local vs workspace
+```
+
+Safety: the adapter's command enum has no live-order variant, every response
+must carry `"mode":"paper"` or the operation fails closed, and the workspace
+identity is verified before each mutation. The local simulation
+(`desk paper ...`) is a separate engine and unaffected.
+
 ## Local API and dashboard
 
 - `desk serve <journal-path> [bind-address] [port]` serves the read-only local

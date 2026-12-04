@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Fake Kraken CLI for contract tests. The test client always passes
+# `--workspace <name>` in argv, so the workspace name and the pair name select
+# which recorded response this fake emits. No network is involved.
+set -u
+
+args="$*"
+
+# Personality cases first: the pair name selects the edge behavior under test.
+case "$args" in
+  *"modelive"*)
+    # A live-mode response must fail closed.
+    echo '{"action":"order_accepted","order_id":"LIVE-0001","side":"buy","pair":"BTCUSD","volume":0.01,"price":48226.28,"mode":"live"}'
+    ;;
+  *"modemissing"*)
+    # A response without the mode marker must fail closed.
+    echo '{"action":"order_accepted","order_id":"LIVE-0001","side":"buy","pair":"BTCUSD","volume":0.01,"price":48226.28}'
+    ;;
+  *"hugeout"*)
+    python3 -c "print('[' * 200000 + ']' * 200000)"
+    ;;
+  *"slowcmd"*)
+    sleep 30
+    ;;
+  *"crashcmd"*)
+    exit 3
+    ;;
+  *"workspace create"*)
+    echo '{"workspace_version":"1.0","cli_version":"0.5.1","name":"fixture-sandbox","capital":"10000","currency":"USD","mode":"paper","fee_rate":"0.0026","slippage_rate":"0.001","created_at":"2026-12-04T20:16:42.281671023Z"}'
+    ;;
+  *"workspace status"*)
+    echo '{"starting_balance":10000.0,"starting_currency":"USD","current_value":9998.0483357694,"unrealized_pnl":-1.9516642306,"unrealized_pnl_pct":-0.019516642306,"valuation_complete":true,"fee_rate":0.0026,"slippage_rate":0.001,"total_trades":1,"open_orders":0,"mode":"paper","workspace":"fixture-sandbox"}'
+    ;;
+  *"paper buy BTCUSD"*"market"*)
+    echo '{"action":"market_order_filled","trade_id":"PAPER-00002","order_id":"PAPER-00001","side":"buy","pair":"BTCUSD","volume":0.01,"price":48226.2781,"fee":1.2538832306,"cost":482.262781,"mode":"paper","session":"none","workspace":"fixture-sandbox"}'
+    ;;
+  *"paper sell BTCUSD"*"limit"*)
+    echo '{"action":"limit_order_placed","order_id":"PAPER-00003","side":"sell","pair":"BTCUSD","volume":0.005,"price":60000.0,"mode":"paper","session":"none","workspace":"fixture-sandbox"}'
+    ;;
+  *"paper sell BTCUSD"*"market"*)
+    echo '{"action":"market_order_filled","trade_id":"PAPER-00009","order_id":"PAPER-00008","side":"sell","pair":"BTCUSD","volume":0.005,"price":48230.0,"fee":1.2538832306,"cost":241.15,"mode":"paper","session":"none","workspace":"fixture-sandbox"}'
+    ;;
+  *"paper orders"*)
+    echo '{"open_orders":[{"id":"PAPER-00003","pair":"BTCUSD","side":"sell","type":"limit","volume":0.005,"price":60000.0,"reserved_amount":0.005,"reserved_asset":"BTC","created_at":"2026-12-04T20:16:58.483156963Z"}],"count":1,"mode":"paper"}'
+    ;;
+  *"paper cancel "PAPER-*)
+    echo '{"cancelled":["PAPER-00003"],"count":1,"mode":"paper"}'
+    ;;
+  *"paper cancel-all"*)
+    echo '{"cancelled":["PAPER-00003"],"count":1,"mode":"paper"}'
+    ;;
+  *"paper history"*)
+    echo '{"trades":[{"id":"PAPER-00002","order_id":"PAPER-00001","status":"filled","pair":"BTCUSD","side":"buy","volume":0.01,"price":48226.2781,"fee":1.2538832306,"cost":482.262781,"time":"2026-12-04T20:16:46.535354751Z"}],"cancelled":[],"filled_count":1,"cancelled_count":0,"mode":"paper"}'
+    ;;
+  *"paper balance"*)
+    echo '{"balances":{"USD":{"total":"9517.48","reserved":"0","available":"9517.48"},"BTC":{"total":"0.01","reserved":"0.005","available":"0.005"}},"mode":"paper"}'
+    ;;
+  *)
+    echo "{\"error\":\"validation\",\"message\":\"fake: unknown command $args\"}"
+    exit 2
+    ;;
+esac

@@ -156,11 +156,15 @@ Status: implementation scaffold committed in Draft PR #6; Milestones 1–5 remai
 
 ## Milestone 6 — Kraken paper-workspace integration
 
-- [ ] Re-verify official Kraken CLI paper-workspace contract and supported version.
-- [ ] Add a dedicated paper-only adapter and explicit workspace identity checks.
-- [ ] Test the command allow-list and prove no live fallback path exists.
-- [ ] Reconcile local records with Kraken paper workspace results.
-- [ ] Keep unrestricted Kraken MCP tools unavailable to agents.
+- [x] Re-verify official Kraken CLI paper-workspace contract and supported version (kraken-cli 0.5.1, verified end-to-end; see the verification log in docs/COMPATIBILITY.md).
+- [x] Add a dedicated paper-only adapter and explicit workspace identity checks (crate `kraken-paper`; mode marker and workspace identity enforced before every mutation).
+- [x] Test the command allow-list and prove no live fallback path exists (15 adapter contract tests against a fake executable; live-order variants are unrepresentable in the command enum).
+- [x] Reconcile local records with Kraken paper workspace results (`desk kraken paper reconcile` compares local balances/fills against the workspace).
+- [x] Keep unrestricted Kraken MCP tools unavailable to agents (the Kraken MCP server is not used; the adapter is the only integration path).
+
+Verified live on 2026-12-04: `desk kraken paper init desk-live-1`, a market buy of
+0.001 BTC filled at the live price (48,506.458, 0.26% simulated fee), and
+status/balance/history matched the workspace. Paper trading needs no API keys.
 
 ## Milestone 7 — Learning and forward paper validation
 

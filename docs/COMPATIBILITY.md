@@ -33,5 +33,5 @@ Record here, per upgrade, the verified version, date, and evidence (for example,
 
 | Date | Integration | Verified version | Evidence |
 |---|---|---|---|
-| _pending_ | Kraken CLI | _not yet pinned_ | Adapter does not exist before Milestone 1 |
+| 2026-12-04 | Kraken CLI | 0.5.1 | Paper adapter contract verified end-to-end against the installed CLI: `workspace create --mode paper` (name, capital, fee_rate, slippage_rate), `paper buy/sell` market and limit receipts, `paper orders`, `paper cancel`, `paper history`, `workspace status`, `paper balance` (string amounts). Verified on Linux x86_64-unknown-linux-gnu; responses carry `"mode":"paper"`; errors exit 1 with a stable `error` category, usage errors exit 2. `kraken-paper` tests run against a fake executable with recorded fixtures. |
 | _pending_ | Model providers | _not yet pinned_ | Adapters do not exist before Milestone 4 |
